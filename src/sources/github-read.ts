@@ -102,7 +102,10 @@ function threadMessages(thread: GithubComment[], id: (comment: GithubComment) =>
 export async function readGithub(commands: Commands, resource: string): Promise<unknown> {
   // A commit's CI, such as the default branch's, which no PR names.
   const commit = /^github\/commits\/([0-9a-f]{7,40})\/checks$/.exec(resource)
-  if (commit) return pullChecks(commands, commit[1]!)
+  if (commit) {
+    if (commands.deployment.github.platform === 'gitcode') throw new Error('GitCode does not provide GitHub-compatible check-run or commit-status APIs')
+    return pullChecks(commands, commit[1]!)
+  }
   const match = /^github\/(issues|pulls)\/([1-9]\d*)(?:\/(comments|reviews|checks|thread)(?:\/([1-9]\d*))?)?$/.exec(resource)
   if (!match) {
     throw new Error('Use github/issues/<number>, github/pulls/<number>, or append /comments/<page>, /reviews/<page>, /thread/<comment-id> or /checks; or github/commits/<sha>/checks')
@@ -114,6 +117,7 @@ export async function readGithub(commands: Commands, resource: string): Promise<
   const path = `${kind}/${number}`
   if (section === 'checks') {
     if (match[4]) throw new Error('Checks do not take a page number')
+    if (commands.deployment.github.platform === 'gitcode') throw new Error('GitCode does not provide GitHub-compatible check-run or commit-status APIs')
     const pr = await commands.api(z.looseObject({ head: z.looseObject({ sha: z.string() }) }), path)
     return pullChecks(commands, pr.head.sha)
   }
@@ -140,13 +144,14 @@ export async function readGithub(commands: Commands, resource: string): Promise<
     ...listed.length === 20 ? { next_resource: `github/${kind}/${number}/${section}/${Number(page) + 1}` } : {} }
 }
 /** Reads one page of an Issue or PR conversation (with the Issue/PR description first on page 1), using comment URLs as message IDs. */
-async function conversationPage(commands: Commands, number: number, page: number) {
+async function conversationPage(commands: Commands, number: number, page: number, isPr = false) {
   const messages: ContextMessage[] = []
+  const gitcodePr = commands.deployment.github.platform === 'gitcode' && isPr
   if (page === 1) {
-    const issue = await commands.api(IssueSchema, `issues/${number}`)
+    const issue = await commands.api(IssueSchema, `${gitcodePr ? 'pulls' : 'issues'}/${number}`)
     messages.push(githubMessage(issue, `${issue.title}\n\n${issue.body ?? ''}`, issue.html_url))
   }
-  const listed = await commands.api(z.array(z.unknown()), `issues/${number}/comments?per_page=100&page=${page}`)
+  const listed = await commands.api(z.array(z.unknown()), `${gitcodePr ? 'pulls' : 'issues'}/${number}/comments?per_page=100&page=${page}`)
   const tally = { skipped: 0 }
   const comments = validItems(CommentSchema, listed, tally)
   messages.push(...comments.map(comment => githubMessage(comment, comment.body ?? '', comment.html_url ?? String(comment.id))))
@@ -171,7 +176,7 @@ export const githubThreadContext: ThreadContext<unknown> = {
       const read = part === 'thread' ? messages : messages.slice(0, 1)
       return { messages: read, body: { status: 'review_thread', messages: read }, status: 'review_thread' }
     }
-    const body = await conversationPage(commands, number, Number(cursor ?? '1'))
+    const body = await conversationPage(commands, number, Number(cursor ?? '1'), trigger.meta.isPr === true)
     return { messages: body.messages, next: body.next_resource ?? undefined, body }
   },
 }

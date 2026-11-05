@@ -1,0 +1,345 @@
+#!/usr/bin/env python3
+"""Small gh-compatible GitCode client used by dsh-superagent workers."""
+
+import base64
+import json
+import os
+import stat
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+API_BASE = os.environ.get('GITCODE_API_BASE', 'https://gitcode.com/api/v5').rstrip('/')
+CONFIG = Path(os.environ.get('GITCODE_CONFIG', str(Path.home() / '.config' / 'gitcode' / 'credentials.json')))
+
+
+class Failure(Exception):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def credentials(required=True):
+    try:
+        mode = stat.S_IMODE(CONFIG.stat().st_mode)
+        if mode & 0o077:
+            raise Failure(1, f'{CONFIG} must not be readable by group or others; chmod 600 it')
+        with CONFIG.open(encoding='utf-8') as stream:
+            value = json.load(stream)
+        token = value.get('token', '').strip()
+        login = value.get('login', '').strip()
+        if not token:
+            raise ValueError('missing token')
+        return {'token': token, 'login': login}
+    except (OSError, ValueError, json.JSONDecodeError) as error:
+        if not required:
+            return {'token': '', 'login': ''}
+        raise Failure(1, f'GitCode credentials are unavailable: {error}; run gitcode-gh auth login --token-stdin --login <login>')
+
+
+def request(path, token, method='GET', fields=None, headers=None):
+    query = urllib.parse.parse_qsl(urllib.parse.urlsplit(path).query, keep_blank_values=True)
+    query = [(key, value) for key, value in query if key != 'access_token'] + [('access_token', token)]
+    base = urllib.parse.urlsplit(path)
+    target = base.path + ('?' + urllib.parse.urlencode(query) if query else '')
+    data = urllib.parse.urlencode(fields or []).encode() if fields else None
+    req = urllib.request.Request(API_BASE + '/' + target.lstrip('/'), data=data, method=method)
+    req.add_header('Accept', 'application/json')
+    for key, value in (headers or {}).items():
+        req.add_header(key, value)
+    if data:
+        req.add_header('Content-Type', 'application/x-www-form-urlencoded')
+    try:
+        with urllib.request.urlopen(req, timeout=90) as response:
+            return response.read(), response.headers, response.status
+    except urllib.error.HTTPError as error:
+        raw = error.read().decode('utf-8', 'replace')
+        try:
+            body = json.loads(raw)
+            message = body.get('error_message') or body.get('message') or body.get('error') or raw
+        except (ValueError, AttributeError):
+            message = raw
+        raise Failure(error.code, str(message)[:2000] or error.reason)
+
+
+def page_number(path, default=1):
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
+    try:
+        return int(query.get('page', [str(default)])[0])
+    except ValueError:
+        return default
+
+
+def with_page(path, number):
+    parts = urllib.parse.urlsplit(path)
+    query = [(key, value) for key, value in urllib.parse.parse_qsl(parts.query, keep_blank_values=True) if key != 'page']
+    query.append(('page', str(number)))
+    return parts.path + '?' + urllib.parse.urlencode(query)
+
+
+def per_page(path):
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
+    try:
+        return int(query.get('per_page', ['20'])[0])
+    except ValueError:
+        return 20
+
+
+def normalize(value):
+    if isinstance(value, list):
+        return [normalize(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    result = {key: normalize(item) for key, item in value.items()}
+    for key in ('id', 'number', 'iid', 'in_reply_to_id'):
+        if isinstance(result.get(key), str) and result[key].isdigit():
+            result[key] = int(result[key])
+    if 'login' in result and 'type' not in result:
+        result['type'] = 'User'
+    if 'merged_at' in result and 'merged' not in result:
+        result['merged'] = bool(result['merged_at']) or result.get('state') == 'merged'
+    return result
+
+
+def repo_resource(path, suffix):
+    match = __import__('re').match(r'^repos/([^/]+/[^/]+)/(.+)$', path)
+    return (match.group(1), match.group(2)) if match and match.group(2).startswith(suffix) else (None, None)
+
+
+def get_json(path, token, headers=None):
+    raw, response_headers, status = request(path, token, headers=headers)
+    return normalize(json.loads(raw)), response_headers, status
+
+
+def all_pages(path, token, headers=None):
+    pages = []
+    number = page_number(path)
+    while True:
+        body, _, _ = get_json(with_page(path, number), token, headers)
+        if not isinstance(body, list):
+            return [body]
+        pages.append(body)
+        if len(body) < per_page(path) or len(pages) >= 100:
+            return pages
+        number += 1
+
+
+def aggregate_issues(path, token):
+    repository, _ = repo_resource(path, 'issues?')
+    issues = [item for page in all_pages(path, token) for item in page]
+    pull_path = f'repos/{repository}/pulls' + path[path.index('?'):]
+    pulls = [item for page in all_pages(pull_path, token) for item in page]
+    for pull in pulls:
+        pull['pull_request'] = {'url': pull.get('url', '')}
+    return sorted(issues + pulls, key=lambda item: item.get('updated_at') or item.get('created_at') or '')
+
+
+def aggregate_comments(path, token):
+    repository, _ = repo_resource(path, 'issues/comments?')
+    comments = [item for page in all_pages(path, token) for item in page]
+    query = path[path.index('?'):]
+    pulls_path = f'repos/{repository}/pulls?state=all&per_page=100&' + query[1:]
+    pulls = [item for page in all_pages(pulls_path, token) for item in page]
+    for pull in pulls:
+        number = pull['number']
+        pull_comments = [item for page in all_pages(f'repos/{repository}/pulls/{number}/comments{query}', token) for item in page]
+        for comment in pull_comments:
+            comment['issue_url'] = f'{API_BASE}/repos/{repository}/pulls/{number}'
+            if not comment.get('html_url'):
+                comment['html_url'] = f'https://gitcode.com/{repository}/merge_requests/{number}#note_{comment.get("id")}'
+        comments.extend(pull_comments)
+    return sorted(comments, key=lambda item: item.get('updated_at') or item.get('created_at') or '')
+
+
+def apply_jq(value, expression):
+    expression = expression.strip()
+    if expression.startswith('.') and '/' not in expression:
+        result = value
+        for part in expression[1:].split('.'):
+            if not part:
+                continue
+            result = result.get(part) if isinstance(result, dict) else None
+        return result
+    if expression == '{name: .full_name, push: .permissions.push}':
+        return {'name': value.get('full_name'), 'push': (value.get('permissions') or {}).get('push')}
+    raise Failure(1, f'Unsupported --jq expression: {expression}')
+
+
+def api(args):
+    if not args:
+        raise Failure(1, 'api requires a path')
+    path = args[0]
+    method = 'GET'
+    fields = []
+    headers = {}
+    include = paginate = slurp = False
+    expression = None
+    index = 1
+    while index < len(args):
+        arg = args[index]
+        if arg in ('-f', '--field', '-H', '--header', '--jq', '-X', '--method'):
+            if index + 1 >= len(args):
+                raise Failure(1, f'{arg} requires a value')
+            value = args[index + 1]
+            index += 2
+            if arg in ('-f', '--field'):
+                key, separator, item = value.partition('=')
+                if not separator:
+                    raise Failure(1, 'API fields use key=value')
+                fields.append((key, item))
+            elif arg in ('-H', '--header'):
+                key, separator, item = value.partition(':')
+                if separator:
+                    headers[key.strip()] = item.strip()
+            elif arg == '--jq':
+                expression = value
+            else:
+                method = value.upper()
+            continue
+        if arg == '--include':
+            include = True
+        elif arg == '--paginate':
+            paginate = True
+        elif arg == '--slurp':
+            slurp = True
+        else:
+            raise Failure(1, f'Unsupported api option: {arg}')
+        index += 1
+    token = credentials()['token']
+    raw_requested = any('application/vnd.github.raw' in value for value in headers.values())
+    if raw_requested:
+        headers['Accept'] = 'application/json'
+    repository, issues = repo_resource(path, 'issues?')
+    aggregate = method == 'GET' and 'sort=updated' in path
+    if aggregate and repository:
+        body = aggregate_issues(path, token)
+        response_headers = {'x-poll-interval': '60'}
+    else:
+        repository, comments = repo_resource(path, 'issues/comments?')
+        if aggregate and repository:
+            body = aggregate_comments(path, token)
+            response_headers = {'x-poll-interval': '60'}
+        elif paginate:
+            body = all_pages(path, token, headers)
+            response_headers = {'x-poll-interval': '60'}
+        else:
+            raw, response_headers, _ = request(path, token, method, fields, headers)
+            if raw_requested:
+                value = json.loads(raw)
+                if isinstance(value, dict) and value.get('encoding') == 'base64':
+                    raw = base64.b64decode(value['content'])
+                body = raw.decode('utf-8', 'replace')
+            else:
+                body = normalize(json.loads(raw)) if raw else None
+    if expression is not None:
+        body = apply_jq(body, expression)
+    if isinstance(body, str):
+        output = body
+    elif expression and not isinstance(body, (dict, list)):
+        output = '' if body is None else str(body)
+    else:
+        output = json.dumps(body if slurp or not paginate else body[-1] if body else [], ensure_ascii=False)
+    if include:
+        lines = ['HTTP/1.1 200 OK']
+        for key, value in response_headers.items():
+            lines.append(f'{key}: {value}')
+        output = '\n'.join(lines) + '\n\n' + output
+    print(output)
+
+
+def auth(args):
+    if args[:1] == ['login']:
+        if '--token-stdin' not in args:
+            raise Failure(1, 'Use auth login --token-stdin --login <login>')
+        login = args[args.index('--login') + 1] if '--login' in args else ''
+        token = sys.stdin.read().strip()
+        if not token or not login:
+            raise Failure(1, 'Both a token on stdin and --login are required')
+        CONFIG.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        descriptor = os.open(CONFIG, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(descriptor, 'w', encoding='utf-8') as stream:
+            json.dump({'token': token, 'login': login}, stream)
+            stream.write('\n')
+        os.chmod(CONFIG, 0o600)
+        print(f'Logged in to GitCode as {login}')
+        return
+    if args[:1] == ['git-credential']:
+        value = credentials()
+        print(f'username={value["login"]}\npassword={value["token"]}')
+        return
+    raise Failure(1, 'Supported auth commands: login --token-stdin --login <login>; git-credential')
+
+
+def option(args, name, default=''):
+    return args[args.index(name) + 1] if name in args and args.index(name) + 1 < len(args) else default
+
+
+def pr(args):
+    if not args:
+        raise Failure(1, 'pr requires create, view, list, close, or merge')
+    action = args[0]
+    repository = option(args, '--repo')
+    if not repository:
+        raise Failure(1, 'Use --repo owner/name')
+    token = credentials()['token']
+    if action == 'create':
+        fields = [('title', option(args, '--title')), ('body', option(args, '--body')),
+                  ('head', option(args, '--head')), ('base', option(args, '--base', 'main'))]
+        body, _, _ = request(f'repos/{repository}/pulls', token, 'POST', fields)
+        print(normalize(json.loads(body)).get('html_url', ''))
+        return
+    if action == 'list':
+        print(json.dumps(all_pages(f'repos/{repository}/pulls?state=all&per_page=100', token), ensure_ascii=False))
+        return
+    if len(args) < 2:
+        raise Failure(1, f'pr {action} requires a number')
+    number = args[1]
+    if action == 'view':
+        body, _, _ = request(f'repos/{repository}/pulls/{number}', token)
+        value = normalize(json.loads(body))
+        result = {'number': value.get('number'), 'title': value.get('title'), 'state': value.get('state'),
+                  'url': value.get('html_url'), 'baseRefName': (value.get('base') or {}).get('ref'),
+                  'headRefName': (value.get('head') or {}).get('ref'), 'merged': value.get('merged', False)}
+        requested = option(args, '--json')
+        if requested:
+            result = {key: result[key] for key in requested.split(',') if key in result}
+        print(json.dumps(result, ensure_ascii=False))
+        return
+    if action == 'close':
+        body, _, _ = request(f'repos/{repository}/pulls/{number}', token, 'PATCH', [('state', 'closed')])
+        print(normalize(json.loads(body)).get('html_url', ''))
+        return
+    if action == 'merge':
+        if '--auto' in args or '--disable-auto' in args:
+            raise Failure(1, 'GitCode does not expose GitHub-compatible auto-merge through this adapter')
+        body, _, _ = request(f'repos/{repository}/pulls/{number}/merge', token, 'PUT')
+        print(body.decode('utf-8', 'replace'))
+        return
+    raise Failure(1, f'Unsupported pr command: {action}')
+
+
+def main():
+    try:
+        if len(sys.argv) < 2:
+            raise Failure(1, 'Use api, auth, or pr')
+        if sys.argv[1] == 'api':
+            api(sys.argv[2:])
+        elif sys.argv[1] == 'auth':
+            auth(sys.argv[2:])
+        elif sys.argv[1] == 'pr':
+            pr(sys.argv[2:])
+        else:
+            raise Failure(1, f'Unsupported command: {sys.argv[1]}')
+    except Failure as error:
+        print(f'gh: {error.message} (HTTP {error.code})' if error.code >= 100 else f'gh: {error.message}', file=sys.stderr)
+        sys.exit(1)
+    except (ValueError, json.JSONDecodeError) as error:
+        print(f'gh: Invalid GitCode response: {error}', file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == '__main__':
+    main()

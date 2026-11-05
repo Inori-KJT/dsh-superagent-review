@@ -23,14 +23,15 @@ export async function sendGithub(host: Pick<SourceContext, 'commands'>, message:
   try {
     // Retained trigger URLs also route replies queued before thread-aware delivery.
     const address = githubAddress(message.channel.address.url ?? '', repository)
+    const platform = github.platform ?? 'github'
     let rootId: number | undefined
-    if (address?.pr && address.discussion && address.number === number) {
+    if (platform === 'github' && address?.pr && address.discussion && address.number === number) {
       // Fall back to a top-level PR comment if the target inline review comment was deleted.
       const source = await commands.api(CommentSchema, `pulls/comments/${address.discussion}`)
         .catch((error: unknown) => { if (missing(error)) return undefined; throw error })
       rootId = source ? source.in_reply_to_id ?? source.id : undefined
     }
-    const path = rootId === undefined ? `issues/${number}/comments` : `pulls/${number}/comments`
+    const path = rootId !== undefined ? `pulls/${number}/comments` : platform === 'gitcode' && address?.pr ? `pulls/${number}/comments` : `issues/${number}/comments`
     const marker = `<!-- dsh-superagent:${message.id} -->`
     const mine = (comment: z.infer<typeof CommentSchema>) => sameName(comment.user?.login ?? '', github.login)
       && (rootId === undefined || comment.in_reply_to_id === rootId) && (comment.body ?? '').includes(marker)
@@ -46,7 +47,8 @@ export async function sendGithub(host: Pick<SourceContext, 'commands'>, message:
 export function githubLink(address: Record<string, string>, links: ChannelLinks): ChannelLink {
   const number = address.number ?? ''
   const review = !!links.repository && !!githubAddress(address.url ?? '', links.repository)?.discussion
-  return { url: address.url ?? (links.repository ? githubPage(links.repository, Number(number)) : ''),
-    label: review ? { zh: `GitHub #${number} 的 review 讨论`, en: `Review discussion on GitHub #${number}` }
-      : { zh: `GitHub #${number}`, en: `GitHub #${number}` } }
+  const platform = links.github?.platform === 'gitcode' ? 'GitCode' : 'GitHub'
+  return { url: address.url ?? (links.repository ? githubPage(links.repository, Number(number), false, links.github?.platform) : ''),
+    label: review ? { zh: `${platform} #${number} 的 review 讨论`, en: `Review discussion on ${platform} #${number}` }
+      : { zh: `${platform} #${number}`, en: `${platform} #${number}` } }
 }

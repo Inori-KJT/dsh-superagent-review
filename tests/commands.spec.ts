@@ -47,6 +47,17 @@ describe('account-isolated operations', () => {
     await expect(new Commands(() => deployment, {}, new AbortController().signal).pages(z.unknown(),
       '../../someone/else/issues')).rejects.toThrow()
   })
+  it('posts GitCode PR replies to the PR comments endpoint and builds GitCode links', async () => {
+    const gitcode = testDeployment({ github: { ...testDeployment().github, platform: 'gitcode' } })
+    const commands = new Commands(() => gitcode, {}, new AbortController().signal)
+    vi.spyOn(commands, 'pages').mockResolvedValue([])
+    const gh = vi.spyOn(commands, 'gh').mockResolvedValue({})
+    const url = `https://gitcode.com/${REPOSITORY}/merge_requests/8`
+    await send(commands, { ...reply, channel: githubChannel(8, url) })
+    expect(gh).toHaveBeenCalledWith(['api', `repos/${REPOSITORY}/pulls/8/comments`, '--method', 'POST', '-f', expect.stringContaining('Done')])
+    expect(githubKind.channel!.link(githubChannel(8, url).address, { repository: REPOSITORY, github: gitcode.github }))
+      .toEqual({ url, label: { zh: 'GitCode #8', en: 'GitCode #8' } })
+  })
   it('routes review-comment replies to the root review comment', async () => {
     const commands = new Commands(() => deployment, {}, new AbortController().signal); vi.spyOn(commands,'pages').mockResolvedValue([])
     const gh = vi.spyOn(commands,'gh').mockResolvedValueOnce({ id: 7, in_reply_to_id: 3 }).mockResolvedValueOnce({})

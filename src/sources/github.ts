@@ -38,6 +38,7 @@ function scopeOf(meta: Record<string, unknown>): Scope | undefined {
 export const githubKind: SourceKind<GithubConfig> = {
   kind: SOURCE,
   title: { zh: 'GitHub', en: 'GitHub' },
+  titleFor: config => ({ zh: config.platform === 'gitcode' ? 'GitCode' : 'GitHub', en: config.platform === 'gitcode' ? 'GitCode' : 'GitHub' }),
   description: { zh: '智能体的 GitHub 或 GitCode 账号；接收仓库里发给它的讨论、CI 状态变化（GitHub）和 PR 合并关闭。', en: 'The agent\'s GitHub or GitCode account; receives discussion addressed to it, CI changes (GitHub), and PR merge or close.' },
   schema: GithubConfigSchema,
   fields: [

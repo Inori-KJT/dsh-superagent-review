@@ -93,6 +93,17 @@ it('renders each Source\'s settings from its kind\'s fields and saves one Source
   expect(server.revisions['source:github']).toBe(6)
 })
 
+it('names the repository Source GitCode everywhere when that platform is selected', async () => {
+  server.settings.sources.github = { ...server.settings.sources.github!, config: { ...server.settings.sources.github!.config, platform: 'gitcode' } }
+  await mount()
+  await click(zh['tab.source'])
+  expect(all('.dt-form > .dt-list > .dt-row .dt-row-name').map(title => title.textContent)).toEqual(['飞书', 'GitCode'])
+  await click(find(zh['tab.settings'], '.dt-status-head button'))
+  const github = all('.dt-card')[1]!
+  expect(github.querySelector('.dt-card-title')?.textContent).toBe('GitCode')
+  expect(github.querySelector('[role="switch"]')?.getAttribute('aria-label')).toBe('运行来源：GitCode')
+})
+
 it('shows the account each CLI signs in as, and keeps a saved CLI on screen while dsh-superagent restarts', async () => {
   await mount()
   await click(tab(zh['tab.settings']))

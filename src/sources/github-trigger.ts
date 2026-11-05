@@ -2,19 +2,22 @@
 import { z } from 'zod'
 import { key, type ChannelRef, type Trigger } from '../core/index.ts'
 import { escapeRegExp, sameName } from '../infra/text.ts'
+import type { RepositoryPlatform } from '../deployment.ts'
 
 export const SOURCE = 'github'
 /** GitHub reply address: issue/PR conversation, or a review thread when `url` points at a discussion comment. */
 export const githubChannel = (number: number, url?: string): ChannelRef =>
   ({ source: SOURCE, thread: `github:${number}`, address: { number: String(number), ...(url ? { url } : {}) } })
-export const githubPage = (repository: string, number: number, pr = false): string =>
-  `https://github.com/${repository}/${pr ? 'pull' : 'issues'}/${number}`
+export const githubPage = (repository: string, number: number, pr = false, platform: RepositoryPlatform = 'github'): string =>
+  platform === 'gitcode' ? `https://gitcode.com/${repository}/${pr ? 'merge_requests' : 'issues'}/${number}`
+    : `https://github.com/${repository}/${pr ? 'pull' : 'issues'}/${number}`
 /** Parses a web or API URL for an Issue, PR, or review comment in `repository`; returns undefined for other URLs or repositories. */
 export function githubAddress(url: string, repository: string): { number: number; pr: boolean; discussion?: number } | undefined {
-  const address = /^https:\/\/(?:api\.github\.com\/repos|github\.com)\/([^/]+\/[^/]+)\/(issues|pulls?)\/(\d+)\/?(?:#discussion_r(\d+)|#[\w-]*)?$/i
+  const address = /^https:\/\/(?:api\.github\.com\/repos|github\.com|gitcode\.com\/api\/v5\/repos|gitcode\.com)\/([^/]+\/[^/]+)\/(issues|pulls?|merge_requests)\/(\d+)\/?(?:#discussion_r(\d+)|#note_(\d+)|#[\w-]*)?$/i
   const match = address.exec(url)
   if (!match || !sameName(match[1]!, repository)) return undefined
-  return { number: Number(match[3]), pr: match[2]!.toLowerCase() !== 'issues', ...match[4] ? { discussion: Number(match[4]) } : {} }
+  const discussion = match[4] ?? match[5]
+  return { number: Number(match[3]), pr: match[2]!.toLowerCase() !== 'issues', ...discussion ? { discussion: Number(discussion) } : {} }
 }
 /** GitHub returns a deleted account as `null` and displays it as `ghost`. */
 export const UserSchema = z.looseObject({ login: z.string(), type: z.string().optional() }).nullable()

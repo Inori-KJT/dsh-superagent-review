@@ -42,7 +42,10 @@ export function machineOf(config: DeploymentConfig): Machine {
   return { stateDir, promptMaxChars, admissionContextMaxPages, admissionContextTimeoutMs }
 }
 
+export const RepositoryPlatformSchema = z.enum(['github', 'gitcode']).default('github')
+export type RepositoryPlatform = z.infer<typeof RepositoryPlatformSchema>
 export const GithubAccountsSchema = z.object({
+  platform: RepositoryPlatformSchema,
   repository: z.string().trim().regex(/^([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?$/, 'owner/name').default(''),
   cli: z.string().trim().default(''),
 })
@@ -52,7 +55,7 @@ export const SETUP_FIELDS: Readonly<Record<string, readonly string[]>> = { githu
 
 export interface Deployment extends Machine {
   repository: string
-  github: { cli: string; login: string; noreply: string }
+  github: { cli: string; login: string; noreply: string; platform?: RepositoryPlatform }
   feishu?: FeishuBot
 }
 export interface FeishuBot { cli: string; appId: string; brand: 'feishu' | 'lark'; botId: string; name: string }
@@ -75,8 +78,10 @@ export function workerProbe(subprocess: SubprocessRuntime, stateDir: string, cwd
   return argv => runAsWorker(subprocess, ['env', `PATH=${path}`, ...argv], cwd, AbortSignal.any([signal, AbortSignal.timeout(60_000)]))
 }
 
-const GithubUser = z.object({ login: z.string().regex(/^[A-Za-z0-9-]+$/), id: z.number().int().positive() })
+const GithubUser = z.object({ login: z.string().regex(/^[A-Za-z0-9_-]+$/), id: z.union([z.number().int().positive(), z.string().min(1)]), email: z.string().nullish() })
 const RepositoryAccess = z.object({ name: z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/), push: z.boolean().nullable() })
+const GitCodeRepository = z.object({ full_name: z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/) })
+const GitCodePermission = z.looseObject({ access_level: z.number().nullish(), permission: z.string().nullish(), permissions: z.looseObject({ admin: z.boolean().nullish(), push: z.boolean().nullish() }).nullish() })
 function parsed<T>(schema: z.ZodType<T>, text: string): T | undefined {
   let value: unknown
   try { value = JSON.parse(text) } catch { return undefined /* Non-JSON output; the caller surfaces the setup failure. */ }
@@ -95,14 +100,33 @@ export async function resolveDeployment(machine: Machine, github: unknown, probe
   const text = await probe([cli, 'api', 'user']).catch((error: unknown) => { throw new SetupError('agentCliSignedOut', { output: reason(error) }) })
   const agent = parsed(GithubUser, text)
   if (!agent) throw new SetupError('agentCliNoAccount')
-  // Use the canonical repository name returned by GitHub so renamed repositories match incoming notifications.
-  const access = parsed(RepositoryAccess, await probe([cli, 'api', `repos/${remote}`, '--jq', '{name: .full_name, push: .permissions.push}']).catch((error: unknown) => {
+  const platform = accounts.platform
+  const args = platform === 'gitcode' ? [cli, 'api', `repos/${remote}`]
+    : [cli, 'api', `repos/${remote}`, '--jq', '{name: .full_name, push: .permissions.push}']
+  const repositoryAnswer = await probe(args).catch((error: unknown) => {
     throw new SetupError('repositoryUnreadable', { account: agent.login, repository: remote, output: reason(error) })
-  }))
-  if (!access) throw new SetupError('repositoryUnreported', { repository: remote })
-  const repository = access.name
-  if (access.push !== true) throw new SetupError('repositoryReadOnly', { account: agent.login, repository })
-  return { ...machine, repository, github: { cli, login: agent.login, noreply: `${agent.id}+${agent.login}@users.noreply.github.com` } }
+  })
+  let repository: string
+  let push: boolean
+  if (platform === 'gitcode') {
+    const access = parsed(GitCodeRepository, repositoryAnswer)
+    if (!access) throw new SetupError('repositoryUnreported', { repository: remote })
+    repository = access.full_name
+    const permission = parsed(GitCodePermission, await probe([cli, 'api', `repos/${repository}/collaborators/${agent.login}/permission`]).catch((error: unknown) => {
+      throw new SetupError('repositoryUnreadable', { account: agent.login, repository: remote, output: reason(error) })
+    }))
+    if (!permission) throw new SetupError('repositoryUnreported', { repository: remote })
+    push = (permission.access_level ?? 0) >= 40 || permission.permissions?.admin === true || permission.permissions?.push === true
+      || ['admin', 'maintain', 'write'].includes(permission.permission ?? '')
+  } else {
+    const access = parsed(RepositoryAccess, repositoryAnswer)
+    if (!access) throw new SetupError('repositoryUnreported', { repository: remote })
+    repository = access.name
+    push = access.push === true
+  }
+  if (!push) throw new SetupError('repositoryReadOnly', { account: agent.login, repository })
+  const noreply = platform === 'gitcode' ? agent.email || `${agent.login}@users.noreply.gitcode.com` : `${agent.id}+${agent.login}@users.noreply.github.com`
+  return { ...machine, repository, github: { cli, login: agent.login, noreply, ...(platform === 'gitcode' ? { platform } : {}) } }
 }
 
 const AuthStatus = z.object({ appId: z.string().regex(/^cli_[A-Za-z0-9]+$/), brand: z.enum(['feishu', 'lark']).default('feishu'), identities: z.object({ bot: z.object({ status: z.string() }) }) })

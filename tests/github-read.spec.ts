@@ -66,3 +66,11 @@ it('reads an Issue or PR as its author, time, title, state, description and a PR
   expect(await readGithub(commands, 'github/pulls/9')).toEqual({ number: 9, title: 'Fix the margin', state: 'open', draft: true, head: 'agent/fix',
     base: 'main', labels: ['ui'], id: '9', from: 'carol', at: '2026-09-09T00:00:00Z', text: 'Details', url: 'https://github.com/acme/widgets/pull/9' })
 })
+
+it('reports that GitCode has no compatible CI API instead of returning an empty success', async () => {
+  const gitcode = new Commands(() => testDeployment({ github: { ...testDeployment().github, platform: 'gitcode' } }), {}, new AbortController().signal)
+  const gh = vi.spyOn(gitcode, 'gh')
+  await expect(readGithub(gitcode, 'github/pulls/9/checks')).rejects.toThrow('GitCode does not provide')
+  await expect(readGithub(gitcode, 'github/commits/abcdef1/checks')).rejects.toThrow('GitCode does not provide')
+  expect(gh).not.toHaveBeenCalled()
+})

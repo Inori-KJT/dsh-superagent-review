@@ -65,6 +65,19 @@ describe('setup', () => {
     // A renamed repository is still resolved by its old name; notifications carry GitHub's current full_name.
     expect((await resolveDeployment(machine(), { repository: 'acme/gadgets', cli: 'gh' }, probe, path)).repository).toBe('acme/widgets')
   })
+  it('verifies a GitCode account and collaborator permission without requiring a numeric user id', async () => {
+    const cli = join(dir, 'bin', 'gitcode-gh')
+    const answers: Record<string, string> = {
+      [`${cli} api user`]: '{"login":"agent_bot","id":"696f2dc1a99181589b82dc97","email":"agent@noreply.gitcode.com"}',
+      [`${cli} api repos/acme/widgets`]: '{"full_name":"acme/widgets"}',
+      [`${cli} api repos/acme/widgets/collaborators/agent_bot/permission`]: '{"access_level":50,"permission":"admin"}',
+    }
+    writeFileSync(cli, '#!/bin/sh\n', { mode: 0o755 })
+    const gitcodeProbe: Probe = async argv => answers[argv.join(' ')] ?? (() => { throw new Error(`unexpected ${argv.join(' ')}`) })()
+    const deployment = await resolveDeployment(machine(), { platform: 'gitcode', repository: 'acme/widgets', cli }, gitcodeProbe, path)
+    expect(deployment).toMatchObject({ repository: 'acme/widgets',
+      github: { platform: 'gitcode', login: 'agent_bot', noreply: 'agent@noreply.gitcode.com' } })
+  })
   it('names what setup needs and where it is set', async () => {
     const needs = (place: string, code: string, values: Record<string, unknown>, github: unknown) =>
       expect(resolveDeployment(machine(), github, probe, path)).rejects.toEqual(setupError(place, code, values))

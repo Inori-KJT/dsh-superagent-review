@@ -94,6 +94,15 @@ describe('agent git configuration', () => {
     await git('-C', 'repo', '-c', 'user.name=Alice', '-c', 'user.email=alice@example.com', 'commit', '--allow-empty', '-q', '-m', 'with identity')
     expect(await git('-C', 'repo', 'log', '-1', '--format=%an <%ae> / %cn <%ce>')).toBe('Alice <alice@example.com> / Alice <alice@example.com>')
   })
+  it('writes GitCode URL rewrites and credential helper when selected', async () => {
+    const deployment = testDeployment({ stateDir: dir, github: { ...testDeployment().github, platform: 'gitcode' } })
+    await writeEnvironment(deployment, [])
+    const config = readFileSync(workerGitConfig(dir), 'utf8')
+    expect(config).toContain('[credential "https://gitcode.com"]')
+    expect(config).toContain('insteadOf = git@gitcode.com:')
+    expect(config).toContain('insteadOf = ssh://git@gitcode.com/')
+    expect(config).not.toContain('credential "https://github.com"')
+  })
 })
 
 it('fails instead of asking the operator\'s askpass helpers when the agent\'s credential helper has no answer', async () => {

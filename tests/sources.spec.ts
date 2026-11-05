@@ -347,6 +347,9 @@ describe('github source', () => {
     expect(githubAddress('https://github.com/acme/widgets/pull/7/#discussion_r5', 'acme/widgets')).toEqual({ number: 7, pr: true,
       discussion: 5 })
     expect(githubAddress('https://github.com/acme/widgets/issues/7#issuecomment-3', 'acme/widgets')).toEqual({ number: 7, pr: false })
+    expect(githubAddress('https://gitcode.com/acme/widgets/merge_requests/9#note_7', 'acme/widgets')).toEqual({ number: 9, pr: true, discussion: 7 })
+    expect(githubAddress('https://gitcode.com/api/v5/repos/acme/widgets/pulls/9', 'acme/widgets')).toEqual({ number: 9, pr: true })
+    expect(githubKind.find!('https://gitcode.com/acme/widgets/merge_requests/9').threads).toEqual(['github:9'])
     for (const url of ['https://github.com/acme/gadgets/pull/7', 'https://api.github.com/repos/acme/widgets/commits/abc',
       'https://github.com/acme/widgets/pull/7/files', '']) {
       expect(githubAddress(url, 'acme/widgets')).toBeUndefined()
@@ -1023,7 +1026,7 @@ it('reports GitHub as failing only after the configured number of consecutive fa
   expect(pollFailure(1, 3, eof)).toBeUndefined()
   expect(pollFailure(2, 3, eof)).toBeUndefined()
   expect(pollFailure(3, 3, eof)).toEqual({ state: 'error', detail: '3 consecutive failed polls; last: Error: Get "https://api.github.com/x": EOF', code: 'pollFailures', values: { count: '3', error: 'Error: Get "https://api.github.com/x": EOF' } })
-  expect(githubKind.schema.parse({})).toEqual({ repository: '', cli: '', pollSeconds: 60, failuresBeforeError: 3, observeIssues: false,
+  expect(githubKind.schema.parse({})).toEqual({ platform: 'github', repository: '', cli: '', pollSeconds: 60, failuresBeforeError: 3, observeIssues: false,
     observePulls: false, observeComments: false, observeCi: false })
 })
 describe('feishu event consumer', () => {
@@ -1242,6 +1245,29 @@ describe('observing the GitHub repository', () => {
     observe(h, {})
     await pollRound(h)
     expect(h.store.get('github-stream:issues')).toBeUndefined()
+    h.store.close()
+  })
+  it('polls GitCode mentions without notifications, then observes all enabled repository events', async () => {
+    const h = host({ deployment: testDeployment({ github: { ...testDeployment().github, platform: 'gitcode' } }) })
+    observe(h, {})
+    h.store.set('github-stream:issues', { since: at(0), started: { issues: at(0), pulls: at(0) } })
+    h.store.set('github-stream:comments', { since: at(0), started: { comments: at(0) } })
+    const comment = (id: number, body: string, atTime: string) => ({ id, body, user: { login: 'carol', type: 'User' }, created_at: atTime, updated_at: atTime,
+      issue_url: 'https://gitcode.com/api/v5/repos/acme/widgets/issues/7', html_url: 'https://gitcode.com/acme/widgets/issues/7#note_1' })
+    const calls = repository(h, {
+      issues: [issue(4, { created_at: at(1), updated_at: at(1) }), issue(5, { body: '@agent-bot fix', created_at: at(1), updated_at: at(1) }),
+        { ...issue(6, { created_at: at(1), updated_at: at(1) }), pull_request: { url: 'x' } }],
+      comments: [comment(7, 'plain', at(1)), comment(8, '@agent-bot review', at(1))],
+    })
+    await pollRound(h)
+    expect(h.receive.mock.calls.map(([trigger]) => [trigger.meta.number, trigger.meta.commentId])).toEqual([[5, undefined], [7, 8]])
+    expect(calls.some(args => args[1]!.includes('/notifications'))).toBe(false)
+
+    observe(h, { observeIssues: true, observePulls: true, observeComments: true })
+    h.receive.mockClear()
+    repository(h, { issues: [issue(9, { created_at: at(2), updated_at: at(2) })], comments: [comment(10, 'all comments', at(2))] })
+    await pollRound(h)
+    expect(h.receive.mock.calls.map(([trigger]) => [trigger.meta.number, trigger.meta.commentId])).toEqual([[9, undefined], [7, 10]])
     h.store.close()
   })
   it('takes in the repository\'s conversation and review comments, on the Issue or PR each is on', async () => {

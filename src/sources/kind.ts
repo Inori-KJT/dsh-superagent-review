@@ -86,6 +86,7 @@ export interface SourceKind<C extends Record<string, unknown> = Record<string, u
   /** Stable ID; a default instance with the same ID exists when none is stored. */
   kind: string
   title: Localized
+  titleFor?(config: C): Localized
   description: Localized
   /** Read-only status facts derived from `deployment` (undefined while waiting for setup), keyed by field key. */
   facts?(deployment: Deployment | undefined): Record<string, Localized | string>

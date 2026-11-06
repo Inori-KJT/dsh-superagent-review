@@ -23,7 +23,7 @@ Do not store the token in the Source's `cli` field. That field contains only the
 - Ticket binding by branch and PR, PR merge/close observation, and isolated HTTPS git credentials for workers.
 - `DSH_SUPERAGENT_PLATFORM=gitcode` and `DSH_SUPERAGENT_GITHUB_PR_HEAD=refs/merge_requests/<number>/head` in the execution environment. The other `DSH_SUPERAGENT_GITHUB_*` variable names remain for compatibility.
 
-GitCode has no GitHub-compatible notifications API. The Source instead polls Issues, PRs and their comments incrementally. With the repository-wide observation switches off, only content mentioning the agent is received. With them on, the corresponding content is received under the same Policy rules as GitHub. The first poll starts at the time GitCode is configured; it does not backfill old history.
+GitCode has no GitHub-compatible notifications API. The Source instead polls Issues, PRs and their comments incrementally. Repository comment lists may omit `issue_url` and `html_url`; in that case `target.issue.number` identifies the conversation. With the repository-wide observation switches off, only content mentioning the agent is received. With them on, the corresponding content is received under the same Policy rules as GitHub. The first poll starts at the time GitCode is configured; it does not backfill old history.
 
 ## GitHub-only features
 

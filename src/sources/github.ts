@@ -174,7 +174,8 @@ function included(raw: string): { headers: string; body: string } {
   if (split < 0) throw new Error('GitHub returned no HTTP headers')
   return { headers: raw.slice(0, split), body: raw.slice(split).trim() }
 }
-const ListedSchema = CommentSchema.extend({ issue_url: z.string().nullish(), pull_request_url: z.string().nullish() })
+const ListedSchema = CommentSchema.extend({ issue_url: z.string().nullish(), pull_request_url: z.string().nullish(),
+  target: z.looseObject({ issue: z.looseObject({ number: z.number().int().positive() }).optional() }).nullish() })
 /** Repository-wide event streams; GitHub's `/issues` endpoint includes PRs, and `/issues/comments` covers issue and PR conversation comments (excluding inline review comments). */
 const STREAMS = [
   { id: 'issues', observed: (config: GithubConfig, platform: string) => platform === 'gitcode' || config.observeIssues || config.observePulls, path: 'issues?state=all' },
@@ -243,7 +244,8 @@ async function readStream(ctx: SourceContext, round: Round, id: string, path: st
       nameThread(ctx, issue.data.number, issue.data.title)
       continue
     }
-    const number = Number(/\/(?:issues|pulls)\/(\d+)$/.exec((id === 'comments' ? item.issue_url : item.pull_request_url) ?? '')?.[1])
+    const number = Number(/\/(?:issues|pulls)\/(\d+)$/.exec((id === 'comments' ? item.issue_url : item.pull_request_url) ?? '')?.[1]
+      ?? (platform === 'gitcode' ? item.target?.issue?.number : ''))
     if (!number || !fresh(item.updated_at ?? item.created_at, 'comments')) continue
     const isPr = id === 'review-comments' || /\/(?:pull|merge_requests)\//.test(item.html_url ?? '')
     const ref = { number, isPr, ...item.html_url ? { url: item.html_url } : {} }

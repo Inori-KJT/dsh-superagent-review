@@ -4,13 +4,13 @@ import { fill } from './infra/text.ts'
 export type SetupPlace = 'deployment' | 'github' | 'feishu'
 export const SETUP_PROBLEMS = {
   foreignFile: ['deployment', '{file} was not written by dsh-superagent; move it, or choose another state directory.'],
-  gitTooOld: ['deployment', 'git does not read the github.com credential configuration dsh-superagent writes; dsh-superagent needs git 2.32 or later.'],
+  gitTooOld: ['deployment', 'git does not read the repository credential configuration dsh-superagent writes; dsh-superagent needs git 2.32 or later.'],
   environmentFailed: ['deployment', 'Preparing the agent environment failed.'],
-  repositoryUnset: ['github', 'The GitHub Source names no repository.'],
+  repositoryUnset: ['github', 'The repository Source names no repository.'],
   agentCliUnset: ['github', 'The agent platform CLI is not set.'],
   agentCliMissing: ['github', 'The agent platform CLI was not found.'],
   agentCliSignedOut: ['github', 'The agent platform CLI cannot read its account.'],
-  agentCliNoAccount: ['github', 'The agent platform CLI did not report a GitHub account.'],
+  agentCliNoAccount: ['github', 'The agent platform CLI did not report an account.'],
   repositoryUnreadable: ['github', '@{account} cannot read {repository}.'],
   repositoryUnreported: ['github', 'The agent platform CLI did not return {repository}.'],
   repositoryReadOnly: ['github', '@{account} cannot push to {repository}.'],

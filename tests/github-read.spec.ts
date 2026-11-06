@@ -72,5 +72,7 @@ it('reports that GitCode has no compatible CI API instead of returning an empty 
   const gh = vi.spyOn(gitcode, 'gh')
   await expect(readGithub(gitcode, 'github/pulls/9/checks')).rejects.toThrow('GitCode does not provide')
   await expect(readGithub(gitcode, 'github/commits/abcdef1/checks')).rejects.toThrow('GitCode does not provide')
+  await expect(readGithub(gitcode, 'github/pulls/9/reviews')).rejects.toThrow('review-decision')
+  await expect(readGithub(gitcode, 'github/pulls/9/thread/2')).rejects.toThrow('review-thread')
   expect(gh).not.toHaveBeenCalled()
 })

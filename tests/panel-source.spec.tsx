@@ -93,8 +93,9 @@ it('renders each Source\'s settings from its kind\'s fields and saves one Source
   expect(server.revisions['source:github']).toBe(6)
 })
 
-it('names the repository Source GitCode everywhere when that platform is selected', async () => {
-  server.settings.sources.github = { ...server.settings.sources.github!, config: { ...server.settings.sources.github!.config, platform: 'gitcode' } }
+it('names the repository Source GitCode everywhere and hides GitHub-only CI settings', async () => {
+  server.settings.sources.github = { ...server.settings.sources.github!, config: { ...server.settings.sources.github!.config,
+    platform: 'gitcode', observeCi: true } }
   await mount()
   await click(zh['tab.source'])
   expect(all('.dt-form > .dt-list > .dt-row .dt-row-name').map(title => title.textContent)).toEqual(['飞书', 'GitCode'])
@@ -102,6 +103,11 @@ it('names the repository Source GitCode everywhere when that platform is selecte
   const github = all('.dt-card')[1]!
   expect(github.querySelector('.dt-card-title')?.textContent).toBe('GitCode')
   expect(github.querySelector('[role="switch"]')?.getAttribute('aria-label')).toBe('运行来源：GitCode')
+  expect(github.querySelector('[role="tablist"][aria-label="代码平台"] [aria-selected="true"]')?.textContent).toBe('GitCode')
+  expect(github.textContent).not.toContain('接收默认分支的 CI')
+  expect(github.textContent).not.toContain('默认分支的 CI接收')
+  await click('GitHub')
+  expect(github.textContent).toContain('接收默认分支的 CI')
 })
 
 it('shows the account each CLI signs in as, and keeps a saved CLI on screen while dsh-superagent restarts', async () => {
@@ -142,7 +148,7 @@ it('points a setup problem at the settings that fix it', async () => {
   // Nothing runs while setup waits, so the Executor says so instead of counting.
   expect(text()).toContain(zh.executorWaitingSetup)
   expect(all('.dt-stat').map(stat => stat.textContent)).not.toContain('执行中2 / 3')
-  expect(text()).toContain('在设置 › 来源的 GitHub 卡片修正后保存，会重新检查')
+  expect(text()).toContain('在设置 › 来源的代码平台卡片修正后保存，会重新检查')
   await click(find(zh.problemSetup, 'button, a, [role="button"]'))
   expect(tab(zh['tab.settings']).getAttribute('aria-selected')).toBe('true')
   expect(document.querySelector('.dt-settings-link[aria-current="page"]')?.textContent).toBe(zh['term.source'])
@@ -160,7 +166,7 @@ it('points a setup problem at the settings that fix it', async () => {
   await click(zh['tab.overview'])
   await click(find(zh.problemSetup, 'button, a, [role="button"]'))
   expect(document.querySelector('.dt-settings-link[aria-current="page"]')?.textContent).toBe(zh['settingsGroup.deployment'])
-  expect(text()).toContain('部署检查未通过：git 没有读取 dsh-superagent 为 github.com 写的凭据配置')
+  expect(text()).toContain('部署检查未通过：git 没有读取 dsh-superagent 为代码平台写的凭据配置')
 })
 
 it('shows a failed Feishu bot check as a problem of the Feishu Source only, with a check after a fix outside dsh-superagent', async () => {
@@ -201,7 +207,7 @@ it('shows the Sources waiting for the deployment check, and the problem on the S
   // The GitHub Source is where the problem is fixed, so it shows the error; Feishu waits.
   expect(rows.map(row => row.querySelector('.dt-status-text')?.textContent)).toEqual(['等待部署检查', '出错'])
   expect(text()).not.toContain('Waiting for setup')
-  expect(rows[1]!.textContent).toContain('部署检查未通过：GitHub 来源没有设置监听的仓库。')
+  expect(rows[1]!.textContent).toContain('部署检查未通过：代码平台来源没有设置监听的仓库。')
   await click(find(zh.sourceOpenSettings, '.dt-row button'))
   expect(document.querySelector('.dt-settings-link[aria-current="page"]')?.textContent).toBe(zh['term.source'])
 })
@@ -212,7 +218,7 @@ it('shows a Source\'s health in the interface language, and a diagnostic as repo
   await mount()
   await click(zh['tab.source'])
   const github = all('.dt-form > .dt-list > .dt-row').find(row => row.querySelector('.dt-row-name')?.textContent === 'GitHub')!
-  expect(github.textContent).toContain('GitHub 来源：连续 3 次轮询失败，最近一次：EOF')
+  expect(github.textContent).toContain('代码平台来源：连续 3 次轮询失败，最近一次：EOF')
   expect(github.textContent).not.toContain('consecutive')
   const feishu = all('.dt-form > .dt-list > .dt-row').find(row => row.querySelector('.dt-row-name')?.textContent === '飞书')!
   expect(feishu.querySelector('.dt-mono')?.textContent).toBe('socket closed')

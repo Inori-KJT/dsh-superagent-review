@@ -114,6 +114,9 @@ export async function readGithub(commands: Commands, resource: string): Promise<
   if (kind === 'issues' && (section === 'reviews' || section === 'checks' || section === 'thread')) {
     throw new Error('Reviews, review threads and checks require a pull request')
   }
+  if (commands.deployment.github.platform === 'gitcode' && (section === 'reviews' || section === 'thread')) {
+    throw new Error('GitCode does not provide GitHub-compatible review-decision or review-thread APIs')
+  }
   const path = `${kind}/${number}`
   if (section === 'checks') {
     if (match[4]) throw new Error('Checks do not take a page number')

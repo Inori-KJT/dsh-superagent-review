@@ -1257,10 +1257,12 @@ describe('observing the GitHub repository', () => {
     const calls = repository(h, {
       issues: [issue(4, { created_at: at(1), updated_at: at(1) }), issue(5, { body: '@agent-bot fix', created_at: at(1), updated_at: at(1) }),
         { ...issue(6, { created_at: at(1), updated_at: at(1) }), pull_request: { url: 'x' } }],
-      comments: [comment(7, 'plain', at(1)), comment(8, '@agent-bot review', at(1))],
+      comments: [comment(7, 'plain', at(1)), comment(8, '@agent-bot review', at(1)),
+        { ...comment(9, '@agent-bot target fallback', at(2)), issue_url: null, html_url: null,
+          target: { issue: { id: 4510554, title: '', number: 7 } } }],
     })
     await pollRound(h)
-    expect(h.receive.mock.calls.map(([trigger]) => [trigger.meta.number, trigger.meta.commentId])).toEqual([[5, undefined], [7, 8]])
+    expect(h.receive.mock.calls.map(([trigger]) => [trigger.meta.number, trigger.meta.commentId])).toEqual([[5, undefined], [7, 8], [7, 9]])
     expect(calls.some(args => args[1]!.includes('/notifications'))).toBe(false)
 
     observe(h, { observeIssues: true, observePulls: true, observeComments: true })

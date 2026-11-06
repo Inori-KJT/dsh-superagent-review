@@ -89,6 +89,12 @@ export function ExecutionSettings() {
     edit({ prepare: `${value.prepare.slice(0, at)}"$${key}"${value.prepare.slice(to)}` })
     requestAnimationFrame(() => { field?.focus(); const caret = at + key.length + 3; field?.setSelectionRange(caret, caret) })
   }
+  const pipeline = blocks.pipeline.value
+  const pipelineSaved = { ...pipeline, waitTimeoutSeconds: String(pipeline.waitTimeoutSeconds) }
+  const pipelineDraft = useBlockDraft('pipeline', pipelineSaved, blocks.pipeline.revision,
+    value => ({ ...value, waitTimeoutSeconds: numberOf(value.waitTimeoutSeconds) }))
+  const pipelineValue = pipelineDraft.value
+  const editPipeline = (next: Partial<typeof pipelineValue>) => pipelineDraft.edit({ ...pipelineValue, ...next })
   return <div className="dt-form">
     <form className="dt-form" onSubmit={event => { void draft.submit(event) }}>
       <Fields disabled={draft.busy}>
@@ -122,6 +128,34 @@ export function ExecutionSettings() {
       </Fields>
       <SaveBar {...draft} onDiscard={draft.discard} />
     </form>
-    <ConfigHistory blocks={['executor', 'pause']} />
+    <form className="dt-form" onSubmit={event => { void pipelineDraft.submit(event) }}>
+      <Fields disabled={pipelineDraft.busy}>
+        <div className="dt-form dt-block">
+          <h2 className="dt-block-title">{t('pipelineVerification')}<InfoTip text={t('pipelineIntro')} /></h2>
+          <Field label={t('pipelineBaseUrl')} hint={t('pipelineBaseUrlHint')}>
+            <Input className="dt-mono" value={pipelineValue.baseUrl} placeholder="http://127.0.0.1:3051" spellCheck={false}
+              onChange={event => editPipeline({ baseUrl: event.target.value })} />
+          </Field>
+          <Field label={t('pipelineBy')} hint={t('pipelineByHint')}>
+            <Input className="dt-mono" value={pipelineValue.by} spellCheck={false}
+              onChange={event => editPipeline({ by: event.target.value })} />
+          </Field>
+          <Field label={t('pipelineUsername')} hint={t('pipelineUsernameHint')}>
+            <Input className="dt-mono" value={pipelineValue.auth.username} autoComplete="off" spellCheck={false}
+              onChange={event => editPipeline({ auth: { ...pipelineValue.auth, username: event.target.value } })} />
+          </Field>
+          <Field label={t('pipelinePassword')} hint={t('pipelinePasswordHint')}>
+            <Input type="password" className="dt-mono" value={pipelineValue.auth.password} autoComplete="new-password" spellCheck={false}
+              onChange={event => editPipeline({ auth: { ...pipelineValue.auth, password: event.target.value } })} />
+          </Field>
+          <Field label={t('pipelineWaitTimeout')} hint={t('pipelineWaitTimeoutHint')}>
+            <Input type="number" min={1} max={3600} required value={pipelineValue.waitTimeoutSeconds}
+              onChange={event => editPipeline({ waitTimeoutSeconds: event.target.value })} />
+          </Field>
+        </div>
+      </Fields>
+      <SaveBar {...pipelineDraft} onDiscard={pipelineDraft.discard} />
+    </form>
+    <ConfigHistory blocks={['executor', 'pipeline', 'pause']} />
   </div>
 }

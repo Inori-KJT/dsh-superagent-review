@@ -67,15 +67,22 @@ it('decodes path parameters and parses each route\'s query', async () => {
   expect(seen).toEqual(['feishu:oc_1:om/root', { filter: { kinds: ['accept', 'reopen'], since: expect.any(String) }, offset: 0, limit: 200 }])
 })
 
-it('answers only a same-origin request from the panel on the loopback address', async () => {
+it('answers marked requests whose Origin matches the Host, including mapped and TLS origins', async () => {
   const call = serve({ sessions: { delivery: async () => 'injected' }, engine: { unsubscribe: () => true } })
   const post = (headers: Headers) => call('POST', 'threads/github%3A1/unsubscribe', undefined, headers)
-  for (const headers of [{ 'x-orchestrator-request': undefined }, { host: 'evil.example:3082' }, { host: '127.0.0.1:9999' },
-    { origin: 'http://evil.example' }, { host: 'localhost:3082', origin: 'http://127.0.0.1:3082' }]) {
+  for (const headers of [{ 'x-orchestrator-request': undefined }, { origin: 'http://evil.example' },
+    { host: 'localhost:3082', origin: 'http://127.0.0.1:3082' },
+    { host: '1.95.87.43:30101', origin: 'http://evil.example' },
+    { host: 'tt.nfvschool.cn', origin: 'null' }, { host: 'tt.nfvschool.cn', origin: 'https://tt.nfvschool.cn/path' }]) {
     expect(await post(headers), JSON.stringify(headers)).toEqual({ status: 403,
       body: { error: 'Same-origin management request required' } })
   }
-  expect(await post({ host: 'localhost:3082', origin: 'http://localhost:3082' })).toMatchObject({ status: 200 })
+  for (const headers of [{ host: 'localhost:3082', origin: 'http://localhost:3082' },
+    { host: '192.168.1.101:3051', origin: 'http://192.168.1.101:3051' },
+    { host: '1.95.87.43:30101', origin: 'http://1.95.87.43:30101' },
+    { host: 'tt.nfvschool.cn', origin: 'https://tt.nfvschool.cn' }]) {
+    expect(await post(headers), JSON.stringify(headers)).toMatchObject({ status: 200 })
+  }
   // Management routes require a loopback Web server.
   expect(() => serve({}, '0.0.0.0')).toThrow('Orchestrator management requires a loopback Web server')
 })

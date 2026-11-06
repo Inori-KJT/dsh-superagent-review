@@ -292,7 +292,8 @@ def pr(args):
         print(normalize(json.loads(body)).get('html_url', ''))
         return
     if action == 'list':
-        print(json.dumps(all_pages(f'repos/{repository}/pulls?state=all&per_page=100', token), ensure_ascii=False))
+        pages = all_pages(f'repos/{repository}/pulls?state=all&per_page=100', token)
+        print(json.dumps([item for page in pages for item in page], ensure_ascii=False))
         return
     if len(args) < 2:
         raise Failure(1, f'pr {action} requires a number')

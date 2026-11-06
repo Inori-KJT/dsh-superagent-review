@@ -7,8 +7,8 @@ import type { Commands } from '../infra/commands.ts'
 import type { SourceContext, SourceHost } from './host.ts'
 
 export interface Localized { zh: string; en: string }
-/** `advanced` folds a rarely changed field (such as a polling tunable) behind the card's Advanced section. */
-interface FieldBase { key: string; label: Localized; hint?: Localized; advanced?: true }
+/** `advanced` folds a rarely changed field behind Advanced; serializable `visibleWhen` hides fields unless another config key has `value`. */
+interface FieldBase { key: string; label: Localized; hint?: Localized; advanced?: true; visibleWhen?: { key: string; value: unknown } }
 /**
  * Configuration field specification; `rows` edits a list of records keyed by its first column, `choose` picks from
  * resolved source labels, and `fact` displays a read-only value from `facts`.

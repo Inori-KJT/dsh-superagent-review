@@ -96,6 +96,9 @@ describe('GitCode gh compatibility', () => {
     expect(posted).toContain('head=agent%2Ffix')
     expect(JSON.parse(await run(['pr', 'view', '64', '--repo', 'acme/widgets', '--json', 'number,baseRefName,headRefName,url'])))
       .toEqual({ number: 64, baseRefName: 'main', headRefName: 'agent/fix', url: 'https://gitcode.com/acme/widgets/merge_requests/64' })
+    expect(JSON.parse(await run(['pr', 'list', '--repo', 'acme/widgets']))).toEqual([
+      expect.objectContaining({ number: 64, state: 'merged' }),
+    ])
   })
 
   it('provides the configured account to git without making the credential file broadly readable', async () => {

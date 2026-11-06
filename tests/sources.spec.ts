@@ -497,6 +497,34 @@ describe('github source', () => {
     expect(h.store.threads.get('github:7')!.meta).toMatchObject({ title: 'Fix the margin', label: '#7 Fix the margin', facts: { number: { value: '#7' } } })
     h.store.close()
   })
+  it('polls a subscribed GitCode PR through the pulls API when its title is missing', async () => {
+    const h = host({ deployment: testDeployment({ github: { ...testDeployment().github, platform: 'gitcode' } }) })
+    h.store.threads.save({ key: 'github:64', ref: { source: 'github', id: '64' }, createdAt: '2026-09-01T00:00:00Z',
+      lastAt: new Date().toISOString(), subscriptions: ['t'], correlated: [], pending: [], meta: { number: 64, isPr: true } })
+    const pr = { ...openPull(64), title: 'Fix GitCode polling', html_url: 'https://gitcode.com/acme/widgets/merge_requests/64' }
+    const reads = github(h, { 'issues/64': refused(404, 'Issue Not Found'), 'pulls/64': pr, 'pulls/64/comments': [] })
+    await pollGithubThreads(h)
+    expect(bare(reads)).toEqual(['pulls/64', 'pulls/64/comments'])
+    expect(h.store.threads.get('github:64')?.meta).toMatchObject({ isPr: true, title: 'Fix GitCode polling', url: pr.html_url })
+    expect(h.store.get('github-cursor:64')).toBeDefined()
+    h.store.close()
+  })
+  it('repairs a GitCode PR Thread from its merge request URL before polling comments', async () => {
+    const h = host({ deployment: testDeployment({ github: { ...testDeployment().github, platform: 'gitcode' } }) })
+    const url = 'https://gitcode.com/acme/widgets/merge_requests/128'
+    h.store.triggers.save(commentTrigger({ id: 1, body: 'review', user: { login: 'carol' }, html_url: url },
+      { number: 128, isPr: true }, 'conversation', 'agent-bot'))
+    h.store.threads.save({ key: 'github:128', ref: { source: 'github', id: '128' }, createdAt: '2026-09-01T00:00:00Z',
+      lastAt: new Date().toISOString(), subscriptions: ['t'], correlated: [], pending: [],
+      meta: { number: 128, isPr: false, title: 'Existing PR title', pollError: 'Error: gh: Issue Not Found (HTTP 404)' } })
+    const reads = github(h, { 'issues/128/comments': refused(404, 'Issue Not Found'), 'pulls/128': openPull(128),
+      'pulls/128/comments': [] })
+    await pollGithubThreads(h)
+    expect(bare(reads)).toEqual(['pulls/128', 'pulls/128/comments'])
+    expect(h.store.threads.get('github:128')?.meta).toMatchObject({ isPr: true, title: 'Existing PR title', url })
+    expect(h.store.threads.get('github:128')?.meta).not.toHaveProperty('pollError')
+    h.store.close()
+  })
   it('polls a subscribed Thread for two weeks after the Ticket that follows it ended', async () => {
     const h = host()
     const day = 24 * 3600_000
@@ -1028,6 +1056,10 @@ it('reports GitHub as failing only after the configured number of consecutive fa
   expect(pollFailure(3, 3, eof)).toEqual({ state: 'error', detail: '3 consecutive failed polls; last: Error: Get "https://api.github.com/x": EOF', code: 'pollFailures', values: { count: '3', error: 'Error: Get "https://api.github.com/x": EOF' } })
   expect(githubKind.schema.parse({})).toEqual({ platform: 'github', repository: '', cli: '', pollSeconds: 60, failuresBeforeError: 3, observeIssues: false,
     observePulls: false, observeComments: false, observeCi: false })
+  expect(githubKind.schema.parse({ platform: 'gitcode', observeCi: true })).toMatchObject({ platform: 'gitcode', observeCi: false })
+  expect(githubKind.policy!.rows!({ platform: 'gitcode', observeCi: true }).map(row => row.id)).toEqual(['issues', 'pulls', 'comments'])
+  expect(githubKind.policy!.rows!({ platform: 'github', observeCi: true }).map(row => row.id)).toContain('ci')
+  expect(githubKind.fields.find(field => field.key === 'observeCi')!.visibleWhen).toEqual({ key: 'platform', value: 'github' })
 })
 describe('feishu event consumer', () => {
   let dir: string

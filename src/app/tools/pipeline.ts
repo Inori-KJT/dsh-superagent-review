@@ -237,8 +237,10 @@ const interruptible = (ms: number, signal?: AbortSignal): Promise<void> => new P
   signal.addEventListener('abort', onAbort, { once: true })
 })
 
-/** Pipeline verification tools registered on worker Sessions (see prompts/work.md). */
+/** Pipeline verification tools registered on worker Sessions (see prompts/work.md). When the settings disable
+ *  pipeline verification, no tools are registered at all: a worker cannot call what does not exist. */
 export function pipelineTools(pipeline: PipelineClient, defaults: () => Settings['pipeline']): Tool[] {
+  if (!defaults().verification) return []
   return [
     tool({
       name: 'pipeline_list',
@@ -248,21 +250,23 @@ export function pipelineTools(pipeline: PipelineClient, defaults: () => Settings
     }),
     tool({
       name: 'pipeline_run',
-      description: 'Submit a worktable pipeline run for pre-delivery verification (accepted into the execution queue, runs asynchronously); observe it with pipeline_wait, never by polling pipeline_status.',
+      description: 'Submit a worktable pipeline run for pre-delivery verification (accepted into the execution queue, runs asynchronously); observe it with pipeline_wait, never by polling pipeline_status. Omit the pipeline argument to run the configured default pipeline.',
       schema: z.object({
-        pipeline: z.string().min(1).describe('Pipeline id, or its exact name as shown by pipeline_list.'),
+        pipeline: z.string().min(1).optional().describe('Pipeline id, or its exact name as shown by pipeline_list; omit to use the default pipeline configured in the management panel.'),
         branch: z.string().trim().min(1).max(300).optional().describe('Branch to run with; omit to use the pipeline default.'),
         presets: z.array(z.string().min(1)).optional().describe('Preset task keys to include; omit to use the pipeline default.'),
         environments: z.array(z.string().min(1)).optional().describe('Target node environment ids; omit to use the pipeline default.'),
       }).strict(),
       execute: async args => {
-        let pipelineId = args.pipeline
+        const requested = args.pipeline ?? defaults().defaultPipeline
+        if (!requested) throw new Error('No pipeline specified and no default pipeline configured: name one in the source message (such as 流水线 <name>) or set the default pipeline in the management panel.')
+        let pipelineId = requested
         const list = await pipeline.list()
-        if (!list.some(p => p.id === args.pipeline)) {
-          const byName = list.filter(p => p.name === args.pipeline)
+        if (!list.some(p => p.id === requested)) {
+          const byName = list.filter(p => p.name === requested)
           if (byName.length === 1) pipelineId = byName[0]!.id
-          else if (byName.length > 1) throw new Error(`Pipeline name "${args.pipeline}" is ambiguous; use the id from pipeline_list.`)
-          else throw new Error(`Unknown pipeline "${args.pipeline}"; call pipeline_list first.`)
+          else if (byName.length > 1) throw new Error(`Pipeline name "${requested}" is ambiguous; use the id from pipeline_list.`)
+          else throw new Error(`Unknown pipeline "${requested}"; call pipeline_list first.`)
         }
         const body: Record<string, unknown> = {}
         if (args.branch) body.branch = args.branch

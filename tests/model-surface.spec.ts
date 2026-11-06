@@ -38,8 +38,10 @@ interface Skill { name: string; description: string; content: string }
  * Lower this limit when shrinking model-facing text; raise it only intentionally and explain why in the commit message.
  */
 // The worker budget covers its prompt plus tool definitions; pipeline verification added five worker
-// tools (pipeline_list/run/status/log/wait) and the work-prompt verification paragraph.
-const BUDGET: Record<Role, number> = { orchestrator: 59_000, worker: 43_500 }
+// tools (pipeline_list/run/status/log/wait) and the work-prompt verification paragraph. The generated
+// Pipeline verification section (selection rules and the configured default) added about 400 more
+// characters, so the budget moved 43,500 → 44,000.
+const BUDGET: Record<Role, number> = { orchestrator: 59_000, worker: 44_000 }
 const PROMPTS = 'prompts/, skills/', TOOLS = 'src/app/tools/', SESSIONS = 'src/app/sessions.ts'
 const NOTICES = 'src/app/notices.ts', LINKS = 'src/app/links.ts', ASSESSMENT = 'src/app/assessment.ts'
 const EXECUTOR = 'src/executor/dsh.ts', ERRORS = 'src/core/errors.ts'

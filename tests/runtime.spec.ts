@@ -1014,8 +1014,10 @@ it('rewrites the blocked-command shims when the Executor settings change them, w
 
 it('tells both roles the execution environment through a generated prompt section, and each worker its own ticket\'s', async () => {
   const preview = runtime.prompts.preview(runtime.prompts.current().config)
-  const section = preview.parts.worker.at(-1)!
-  expect(section.name).toBe('runtime/environment')
+  const section = preview.parts.worker.find(part => part.name === 'runtime/environment')!
+  expect(section).toBeDefined()
+  // The worker's generated Pipeline verification section follows the execution environment.
+  expect(preview.parts.worker.at(-1)!.name).toBe('runtime/pipeline')
   for (const line of ['- DSH_SUPERAGENT_GITHUB_REPOSITORY = "acme/widgets"', '- DSH_SUPERAGENT_GITHUB_ACCOUNT = "agent-bot"', '- DSH_SUPERAGENT_GITHUB_COMMIT_EMAIL = "7+agent-bot@users.noreply.github.com"']) expect(section.text).toContain(line)
   expect(section.text).not.toContain('MERGE_ACCOUNT')
   // Outside a ticket there is no ticket directory.

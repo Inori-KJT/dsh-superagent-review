@@ -96,11 +96,17 @@ export const ExecutorConfigSchema = z.object({
   blockedCommands: z.array(CommandNameSchema).default([]),
 }).strict()
 export const SourceInstanceSchema = z.object({ enabled: z.boolean().default(true), config: z.record(z.string(), z.unknown()).default({}) }).strict()
-/** Pipeline verification settings: HTTP fallback credentials for the worktable web API, run attribution, and pipeline_wait defaults.
- *  When the in-process `worktable-pipeline` cordis service is unavailable, worker tools fall back to HTTP against `baseUrl`
- *  and log in once with `auth`, caching the session bearer token (re-login once on 401). `by` attributes runs
- *  (BY/EXECUTOR variables, history signature, reservation admin check on the worktable side). */
+/** Pipeline verification settings: whether workers verify delivery with a worktable pipeline at all, the default
+ *  pipeline for runs that the source message does not name, HTTP fallback credentials for the worktable web API, run
+ *  attribution, and pipeline_wait defaults. When the in-process `worktable-pipeline` cordis service is unavailable,
+ *  worker tools fall back to HTTP against `baseUrl` and log in once with `auth`, caching the session bearer token
+ *  (re-login once on 401). `by` attributes runs (BY/EXECUTOR variables, history signature, reservation admin check
+ *  on the worktable side). `verification` gates the whole mechanism: off, a worker Session registers no pipeline
+ *  tools and its prompt says to report without a pipeline run. `defaultPipeline` is a pipeline id or exact name that
+ *  pipeline_run resolves when the message names no pipeline. */
 export const PipelineConfigSchema = z.object({
+  verification: z.boolean().default(true),
+  defaultPipeline: z.string().trim().max(200).default(''),
   auth: z.object({
     username: z.string().trim().max(200).default(''),
     password: z.string().max(500).default(''),

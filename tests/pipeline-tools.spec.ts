@@ -217,7 +217,8 @@ describe('settings integration', () => {
 
   it('parses legacy settings without a pipeline block by filling defaults', () => {
     const parsed = SettingsSchema.parse({ paused: true })
-    expect(parsed.pipeline).toEqual({ auth: { username: '', password: '' }, baseUrl: 'http://127.0.0.1:3051', by: 'superagent', waitTimeoutSeconds: 600 })
+    expect(parsed.pipeline).toEqual({ verification: true, defaultPipeline: '', auth: { username: '', password: '' },
+      baseUrl: 'http://127.0.0.1:3051', by: 'superagent', waitTimeoutSeconds: 600 })
   })
 
   it('exposes the pipeline block in the settings view and block read', () => {
@@ -268,6 +269,60 @@ describe('settings integration', () => {
       // cordis provide 的 disposer：移除 fake 服务，避免泄漏到其他用例
       ;(h.ctx as any).reflect?.dispose?.('worktable-pipeline')
     }
+  })
+
+  it('registers no pipeline tools on a worker Session while verification is disabled', async () => {
+    const revision = h.runtime.store.blockRevision('pipeline')
+    const current = h.runtime.settings.block('pipeline').value as PipelineConfig
+    await h.runtime.settings.save('pipeline', { ...current, verification: false }, revision, 'tool')
+    const { sessionId } = await h.acceptedTicket((await import('./fixtures/host.ts')).feishu('3', '@bot 修复回归'))
+    for (const name of ['pipeline_list', 'pipeline_run', 'pipeline_status', 'pipeline_log', 'pipeline_wait']) {
+      expect(h.tools.get(sessionId)?.has(name), name).toBe(false)
+    }
+  })
+})
+
+describe('pipeline selection', () => {
+  /** A pipeline_run caller bound to the given settings, unlike the file-level `tool` helper's fixed defaults. */
+  const runTool = (client: PipelineClient, pipeline?: Partial<PipelineConfig>) => {
+    const found = pipelineTools(client, () => settings(pipeline).pipeline).find(t => t.name === 'pipeline_run')
+    if (!found) throw new Error('tool pipeline_run missing')
+    return (args: unknown) => found.execute(args, new AbortController().signal)
+  }
+
+  it('runs the configured default pipeline when the call names none', async () => {
+    const service = fakeService()
+    const client = new PipelineClient(fakeCtx(service), () => settings({ defaultPipeline: 'pl-1' }))
+    const result = await runTool(client, { defaultPipeline: 'pl-1' })({ branch: 'feat-x' }) as Record<string, unknown>
+    expect(result).toMatchObject({ runId: 'svc-run-1' })
+    expect(service.calls.filter(call => call.startsWith('run:')))
+      .toEqual(['run:pl-1:{"branch":"feat-x"}:superagent'])
+  })
+
+  it('resolves a default pipeline given by exact name', async () => {
+    const service = fakeService()
+    const client = new PipelineClient(fakeCtx(service), () => settings({ defaultPipeline: '回归' }))
+    await runTool(client, { defaultPipeline: '回归' })({})
+    expect(service.calls.filter(call => call.startsWith('run:'))).toEqual(['run:pl-2:{}:superagent'])
+  })
+
+  it('prefers an explicitly named pipeline over the configured default', async () => {
+    const service = fakeService()
+    const client = new PipelineClient(fakeCtx(service), () => settings({ defaultPipeline: 'pl-1' }))
+    await runTool(client, { defaultPipeline: 'pl-1' })({ pipeline: '回归' })
+    expect(service.calls.filter(call => call.startsWith('run:'))).toEqual(['run:pl-2:{}:superagent'])
+  })
+
+  it('refuses a run that names no pipeline and has no default, without listing or running', async () => {
+    const service = fakeService()
+    const client = new PipelineClient(fakeCtx(service), () => settings())
+    await expect(runTool(client)({})).rejects.toThrow('No pipeline specified')
+    expect(service.calls).toEqual([])
+  })
+
+  it('registers no tools while verification is disabled', () => {
+    const client = new PipelineClient(fakeCtx(fakeService()), () => settings())
+    expect(pipelineTools(client, () => settings({ verification: false }).pipeline)).toEqual([])
   })
 })
 

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Store } from '../src/app/store.ts'
-import { Prompts, builtInBase, composePrompt, defaultPrompts, policySection, promptParts, type PromptConfig } from '../src/app/prompts.ts'
+import { Prompts, builtInBase, composePrompt, defaultPrompts, pipelineSection, policySection, promptParts, type PromptConfig } from '../src/app/prompts.ts'
 import { USER_ERRORS, UserError } from '../src/core/index.ts'
 import { KV } from '../src/kv.ts'
 import { SettingsSchema, policyVersion } from '../src/policy.ts'
@@ -75,7 +75,7 @@ it('leaves the UI before-and-after evidence to the delivery requirements, which 
   for (const role of ['orchestrator', 'worker'] as const) expect(composePrompt(config, role)).not.toContain('Before and After visual evidence')
 })
 
-it.each(['orchestrator', 'worker'] as const)('ends the %s prompt with the fixed handoff rules and the execution environment, and the main Session\'s with its Policy', role => {
+it.each(['orchestrator', 'worker'] as const)('ends the %s prompt with the fixed handoff rules and the execution environment, the worker\'s with its Pipeline verification section, and the main Session\'s with its Policy', role => {
   withStore(store => {
     const prompts = promptsOf(store)
     const preview = prompts.preview(defaultPrompts())
@@ -83,11 +83,25 @@ it.each(['orchestrator', 'worker'] as const)('ends the %s prompt with the fixed 
       text: handoffPolicy(role) })
     expect(preview[role]).toBe(prompts.compose(defaultPrompts(), role))
     expect(preview[role]).toContain(`${handoffPolicy(role)}\n\nExecution environment`)
-    if (role === 'worker') expect(preview[role].endsWith(ENVIRONMENT_LINE)).toBe(true)
-    // Nothing follows the main Session's Policy section, so a Policy change leaves the rest of its prompt as it was.
+    // Nothing follows the worker's Pipeline verification section or the main Session's Policy section, so such a
+    // settings change leaves the rest of the prompt as it was.
+    if (role === 'worker') expect(preview[role].endsWith(`${ENVIRONMENT_LINE}\n\n${pipelineSection(store.settings().pipeline).text}`)).toBe(true)
     else expect(preview[role].endsWith(`${ENVIRONMENT_LINE}\n\n${policySection(store.settings()).text}`)).toBe(true)
-    expect(preview.parts[role].at(-1)!.name).toBe(role === 'orchestrator' ? 'runtime/policy' : 'runtime/environment')
+    expect(preview.parts[role].at(-1)!.name).toBe(role === 'orchestrator' ? 'runtime/policy' : 'runtime/pipeline')
   })
+})
+
+it('renders the worker Pipeline verification section from the pipeline settings', () => {
+  const withDefault = SettingsSchema.parse({ pipeline: { defaultPipeline: 'deploy-verify' } })
+  expect(pipelineSection(withDefault.pipeline).text).toContain('configured default pipeline "deploy-verify"')
+  expect(pipelineSection(withDefault.pipeline).text).toContain('pipeline_run without the pipeline argument')
+  const withoutDefault = SettingsSchema.parse({})
+  expect(pipelineSection(withoutDefault.pipeline).text).toContain('pipeline_list')
+  expect(pipelineSection(withoutDefault.pipeline).text).not.toContain('configured default pipeline')
+  const disabled = SettingsSchema.parse({ pipeline: { verification: false, defaultPipeline: 'deploy-verify' } })
+  expect(pipelineSection(disabled.pipeline).text).toContain('Pipeline verification is disabled')
+  expect(pipelineSection(disabled.pipeline).text).toContain('do not call pipeline tools')
+  expect(pipelineSection(disabled.pipeline).text).not.toContain('deploy-verify')
 })
 
 it('rejects unknown keys, built-in skill names and oversized configuration before persisting', () => {
@@ -105,7 +119,8 @@ it('rejects unknown keys, built-in skill names and oversized configuration befor
 it('lists a ticket\'s execution environment in its prompt, and says setup is incomplete before setup finished', () => {
   withStore(store => {
     const ticket: Variable[] = [{ key: 'DSH_SUPERAGENT_DIR', value: '/srv/work/fix-1', description: { zh: '', en: 'This ticket\'s directory' }, owner: 'executor' }]
-    expect(promptsOf(store).compose(defaultPrompts(), 'worker', ticket).endsWith('- DSH_SUPERAGENT_DIR = "/srv/work/fix-1": This ticket\'s directory.')).toBe(true)
+    expect(promptsOf(store).compose(defaultPrompts(), 'worker', ticket)
+      .endsWith('- DSH_SUPERAGENT_DIR = "/srv/work/fix-1": This ticket\'s directory.\n\n' + pipelineSection(SettingsSchema.parse({}).pipeline).text)).toBe(true)
     expect(promptParts(defaultPrompts(), 'worker', 'env').at(-1)).toEqual({ name: 'runtime/environment', kind: 'generated', key: 'runtime/environment',
       text: 'env' })
     expect(new Prompts(store, () => 100000, () => undefined, () => false).compose(defaultPrompts(), 'worker')).toContain('dsh-superagent is waiting for setup')
@@ -150,7 +165,7 @@ describe('overrides of built-in parts', () => {
       const edited = prompts.validate(config({ 'runtime/environment': { text: 'Where you work:\n{variables}\nAsk nobody for more.' },
         'runtime/policy': { text: '## Policy\nRules of {version} in {mode} mode:\n{rules}' },
         'runtime/policy/none': { text: '## Policy\n{version}, {mode}: nothing to accept.' } }))
-      expect(prompts.compose(edited, 'worker').endsWith(`Where you work:\n${ENVIRONMENT_LINE}\nAsk nobody for more.`)).toBe(true)
+      expect(prompts.compose(edited, 'worker').endsWith(`Where you work:\n${ENVIRONMENT_LINE}\nAsk nobody for more.\n\n${pipelineSection(SettingsSchema.parse({}).pipeline).text}`)).toBe(true)
       const policy = policySection(settings(), edited)
       expect(policy).toEqual({ key: 'runtime/policy', text: `## Policy\nRules of ${policyVersion(settings())} in ${settings().eval.mode} mode:\n`
         + settings().policy.rules.filter(rule => rule.enabled).map(rule => `- ${rule.name} (${rule.id}): ${rule.instruction}`).join('\n') })
@@ -234,7 +249,8 @@ describe('overrides of built-in parts', () => {
       expect(prompts.validate(config(JSON.parse('{"__proto__": { "text": "x" }}')))).toEqual(defaultPrompts())
       expect(() => prompts.validate(config({ 'runtime/shared': { text: ' \n ' } }))).toThrow(new UserError('promptPartEmpty', { part: 'runtime/shared' }))
       const edited = prompts.validate(config({ 'runtime/environment': { text: '{constructor} {toString}\n{variables}' } }))
-      expect(prompts.compose(edited, 'worker').endsWith(`{constructor} {toString}\n${ENVIRONMENT_LINE}`)).toBe(true)
+      // The worker's generated Pipeline verification section follows the filled environment template.
+      expect(prompts.compose(edited, 'worker').endsWith(`{constructor} {toString}\n${ENVIRONMENT_LINE}\n\n${pipelineSection(SettingsSchema.parse({}).pipeline).text}`)).toBe(true)
     })
   })
   it('keeps the environment heading as it was, naming the prepare command', () => {

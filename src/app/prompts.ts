@@ -95,11 +95,28 @@ export function policySection(settings: Settings, config: PromptConfig = default
   const part = rules.length ? 'runtime/policy' : 'runtime/policy/none'
   return { key: part, text: fill(builtIn(config, part), { version: policyVersion(settings), mode: settings.eval.mode, rules: rules.join('\n') }) }
 }
+const PIPELINE_HEADING = '## Pipeline verification (from this installation\'s settings; it takes precedence over any pipeline instruction elsewhere in these instructions)'
+/**
+ * The worker prompt's Pipeline verification section: whether delivery verification with worktable pipelines is
+ * enabled at all, and which pipeline a run uses when the source message does not name one. It is generated from the
+ * pipeline settings at each model request, and nothing in the worker prompt follows it, so a pipeline settings
+ * change leaves the rest of the prompt as it was.
+ */
+export function pipelineSection(pipeline: Settings['pipeline']): { key: 'runtime/pipeline'; text: string } {
+  if (!pipeline.verification) {
+    return { key: 'runtime/pipeline', text: `${PIPELINE_HEADING}\nPipeline verification is disabled in this installation's settings: do not call pipeline tools, and report ready without a pipeline run.` }
+  }
+  const named = 'When the source message names a pipeline for verification (such as 流水线 <name> or pipeline <name>), run that one'
+  const choice = pipeline.defaultPipeline
+    ? `${named}; otherwise run the configured default pipeline "${pipeline.defaultPipeline}" by calling pipeline_run without the pipeline argument (the argument names an id or the exact name from pipeline_list when the default does not apply).`
+    : `${named}; otherwise call pipeline_list and pass the id or exact name of the pipeline that matches the change.`
+  return { key: 'runtime/pipeline', text: `${PIPELINE_HEADING}\n${choice}` }
+}
 /**
  * Assemble a role's system prompt sections in order from fixed templates, team sections, the generated execution environment
  * and, last, the main Session's generated Policy section, which nothing follows, and whose change leaves the rest unchanged.
  */
-export function promptParts(config: PromptConfig, role: Role, environment?: string, policy?: { key: string; text: string }) {
+export function promptParts(config: PromptConfig, role: Role, environment?: string, policy?: { key: string; text: string }, pipeline?: { key: string; text: string }) {
   // A built-in part names the key its text is overridden by, which for the handoff names the role.
   const fixed = (name: string, part = name) => ({ name, kind: 'fixed' as const, key: part, text: builtIn(config, part as PartKey) })
   const team = (name: TeamSection) => ({ name, kind: 'team' as const, heading: `## ${TEAM_HEADINGS[name]}`,
@@ -112,10 +129,11 @@ export function promptParts(config: PromptConfig, role: Role, environment?: stri
     fixed('runtime/handoff', `runtime/handoff/${role}`),
     ...environment ? [{ name: 'runtime/environment', kind: 'generated' as const, key: 'runtime/environment', text: environment }] : [],
     ...role === 'orchestrator' && policy ? [{ name: 'runtime/policy', kind: 'generated' as const, ...policy }] : [],
+    ...role === 'worker' && pipeline ? [{ name: 'runtime/pipeline', kind: 'generated' as const, ...pipeline }] : [],
   ].filter(part => part.text)
 }
-export function composePrompt(config: PromptConfig, role: Role, environment?: string, policy?: { key: string; text: string }): string {
-  return promptParts(config, role, environment, policy).map(part => part.text).join('\n\n')
+export function composePrompt(config: PromptConfig, role: Role, environment?: string, policy?: { key: string; text: string }, pipeline?: { key: string; text: string }): string {
+  return promptParts(config, role, environment, policy, pipeline).map(part => part.text).join('\n\n')
 }
 export function composeSkill(config: PromptConfig, name: string): string {
   return name === 'feishu' || name === 'github' ? builtIn(config, `skill/${name}`) : config.skills[name] ?? ''
@@ -138,9 +156,11 @@ export class Prompts {
     private readonly feishu: () => boolean) {
     this.versions = new Versions(store, KV.prompts.revision, KV.prompts.version)
   }
-  /** A role's prompt; the main Session's Policy section follows the settings as they are now, at each model request. */
+  /** A role's prompt; the main Session's Policy section follows the settings as they are now, at each model request;
+   *  a worker's prompt ends with the Pipeline verification section of the same kind. */
   compose(config: PromptConfig, role: Role, variables = this.environment()): string {
-    return composePrompt(config, role, environmentSection(config, variables), role === 'orchestrator' ? policySection(this.store.settings(), config) : undefined)
+    const pipeline = role === 'worker' ? pipelineSection(this.store.settings().pipeline) : undefined
+    return composePrompt(config, role, environmentSection(config, variables), role === 'orchestrator' ? policySection(this.store.settings(), config) : undefined, pipeline)
   }
   /** Returns skills to register in every Session: built-in Source skills (`feishu` only when a Feishu bot is configured) followed by team skills. */
   skills(config: PromptConfig): [string, string][] {
@@ -195,8 +215,9 @@ export class Prompts {
   preview(value: unknown) {
     const config = this.validate(value)
     const environment = environmentSection(config, this.environment()), policy = policySection(this.store.settings(), config)
-    return { orchestrator: composePrompt(config, 'orchestrator', environment, policy), worker: composePrompt(config, 'worker', environment),
-      parts: { orchestrator: promptParts(config, 'orchestrator', environment, policy), worker: promptParts(config, 'worker', environment) },
+    const pipeline = pipelineSection(this.store.settings().pipeline)
+    return { orchestrator: composePrompt(config, 'orchestrator', environment, policy), worker: composePrompt(config, 'worker', environment, undefined, pipeline),
+      parts: { orchestrator: promptParts(config, 'orchestrator', environment, policy), worker: promptParts(config, 'worker', environment, undefined, pipeline) },
       skills: Object.fromEntries(this.skills(config)), scope: 'Team sections, skills, and overrides of built-in parts, which follow their built-in text until overridden. Workers additionally inherit the host prompt and repository AGENTS.md. Prompt text changes what the agents are told, not what dsh-superagent allows: tool permissions, the gate and account wrappers stay.' }
   }
   save(value: unknown, baseRevision: number, source: SettingsOrigin): PromptVersion {

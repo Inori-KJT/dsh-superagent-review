@@ -3,7 +3,7 @@ import { useRef, useState } from 'react'
 import { TICKET_FILTERS, type TicketFilter } from '../app/api.ts'
 import { LIMITS } from '../limits.ts'
 import { usePoll, type SettingsView, type SourceView, type StateView } from './api.ts'
-import { DisclosureRow, Icon, InfoTip, Input, Pill } from './controls.tsx'
+import { DisclosureRow, Icon, InfoTip, Input, Pill, Switch } from './controls.tsx'
 import { SaveBar } from './draft.tsx'
 import { usePanel } from './provider.tsx'
 import { TicketLine } from './rows.tsx'
@@ -132,6 +132,14 @@ export function ExecutionSettings() {
       <Fields disabled={pipelineDraft.busy}>
         <div className="dt-form dt-block">
           <h2 className="dt-block-title">{t('pipelineVerification')}<InfoTip text={t('pipelineIntro')} /></h2>
+          <Field label={t('pipelineVerifyEnabled')} hint={t('pipelineVerifyEnabledHint')}>
+            <Switch checked={pipelineValue.verification} label={t('pipelineVerifyEnabled')}
+              onChange={checked => editPipeline({ verification: checked })} />
+          </Field>
+          {pipelineValue.verification && <Field label={t('pipelineDefault')} hint={t('pipelineDefaultHint')}>
+            <Input className="dt-mono" value={pipelineValue.defaultPipeline} placeholder={t('pipelineDefaultEmpty')} spellCheck={false}
+              onChange={event => editPipeline({ defaultPipeline: event.target.value })} />
+          </Field>}
           <Field label={t('pipelineBaseUrl')} hint={t('pipelineBaseUrlHint')}>
             <Input className="dt-mono" value={pipelineValue.baseUrl} placeholder="http://127.0.0.1:3051" spellCheck={false}
               onChange={event => editPipeline({ baseUrl: event.target.value })} />

@@ -37,7 +37,7 @@ An incomplete draft is blocked, even if some tests pass; state the draft PR numb
 Verify an existing PR's author, head branch and remote before updating it or opening a separate PR.
 Do not delete ticket directories or rewrite unrelated branches.
 Review changes and run relevant checks.
-Verify delivery with a matching worktable pipeline before reporting ready: pipeline_run with the id or name from pipeline_list, then pipeline_wait to the terminal state; fix and re-run failures, reading the failing stage with pipeline_log. Never poll pipeline_status in a loop. A reserved-nodes rejection means the nodes are booked by others—wait the suggested window, retry once, or report blocked. Record the pipeline name, run id and outcome in the orchestrator_report summary; when the pipeline tools are unavailable, note that there instead of blocking.
+Verify delivery with a worktable pipeline before reporting ready, choosing it as the Pipeline verification section says: pipeline_run (without the pipeline argument for the configured default), then pipeline_wait to the terminal state; fix and re-run failures, reading the failing stage with pipeline_log. Never poll pipeline_status in a loop. A reserved-nodes rejection means the nodes are booked by others—wait the suggested window, retry once, or report blocked. Record the pipeline name, run id and outcome in the orchestrator_report summary; when the pipeline tools are unavailable, note that there instead of blocking.
 A long command goes on as a background job: keep working, or end your turn, as the job's end wakes you with its result; do not poll it, and do not report ready while a job whose result you need runs. Jobs you leave running after a ready, blocked or failed report or a question, such as a server for a person to try, keep running until the assignment ends, without waking you.
 Use orchestrator_report progress for internal updates while the assignment continues; it does not pause work or notify the orchestrator.
 To answer an explicit human question, include reply_to_trigger_id with that original question trigger ID and the concise answer.
@@ -47,4 +47,4 @@ When the work ends with nothing for a human to do (not reproduced, not a defect,
 Call orchestrator_report with progress, ready, blocked, failed or dropped; include changes, tests actually run, risks, and the actual ticket PR number when available.
 Omit pr_number or use null if no PR exists; never fill it with a placeholder such as 1.
 A new PR must belong to this ticket branch and the deployment's GitHub account; adopted work uses the original source PR.
-ready means reviewed implementation with relevant checks passed, including the matching worktable verification pipeline when one exists.
+ready means reviewed implementation with relevant checks passed, including the worktable pipeline verification when the Pipeline verification section enables it.

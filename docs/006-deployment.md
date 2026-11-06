@@ -154,7 +154,8 @@ Setup must succeed before polling or work starts. Overview lists missing require
    ```
 
    List personal CLIs, such as one signed in to your own account, as blocked commands.
-4. **Prompts.** Set the team sections: the GitHub disclosure line, review bots, the commit author and the auto-merge condition.
+4. **Pipeline verification.** When tokens-worktable runs in the same dsh profile, worker Sessions can run its pipelines as pre-delivery verification through the in-process `worktable-pipeline` service (no configuration). Otherwise fill the web API account: the dsh web base URL, a dedicated dsh-auth-gate account (password mode) and the run attribution name. The password is stored in plaintext in `orchestrator.sqlite` under the state directory (0700) and can only be changed from this panel.
+5. **Prompts.** Set the team sections: the GitHub disclosure line, review bots, the commit author and the auto-merge condition.
 
 ### Management API
 

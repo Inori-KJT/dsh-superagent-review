@@ -1,0 +1,321 @@
+/** Worker Session pipeline verification tools.
+ * Run and observe tokens-worktable pipelines as pre-delivery verification: prefer the in-process
+ * `worktable-pipeline` cordis service (no HTTP, no authentication), and fall back to the worktable
+ * web API over HTTP with the dedicated `pipeline.auth` account when the service is unavailable.
+ */
+import type { Context } from '@deepseek-ai/cordis'
+import { z } from 'zod'
+import type { Settings } from '../../policy.ts'
+import { tool, type Tool } from './tool.ts'
+
+/** Structural copy of tokens-worktable's `WorktablePipelineService` (duck-typed; the two repositories
+ *  do not depend on each other). The worktable repo is the source of truth for this contract. */
+export interface PipelineStatus {
+  state: 'queued' | 'running' | 'finished' | 'missing'
+  status?: string
+  pipelineId?: string
+  pipelineName?: string
+  by?: string
+  stages?: Array<{ id?: string; stage: string; status: string; dur?: unknown }>
+  startedAt?: number
+  endedAt?: number
+  queuedAt?: number
+  source: 'live' | 'history'
+}
+export interface WorktablePipelineService {
+  list(): Promise<Array<{ id: string; name: string; stageCount: number; defaults: Record<string, unknown> }>>
+  run(pipelineId: string, body?: Record<string, unknown>, options?: { by?: string }): Promise<{ ok: true; accepted: true; runId: string; pipelineId: string; pipelineName: string }>
+  status(runId: string): Promise<PipelineStatus>
+  log(runId: string, stageId: string, opts?: { revision?: number; sinceEnd?: number; tailLines?: number }): Promise<{ text?: string; append?: string; baseLen: number; endLen: number; truncated: boolean; revision: number } | null>
+  cancel(runId: string): Promise<{ ok: boolean; state: 'queued' | 'running' | 'missing' | 'forbidden' }>
+}
+
+/** Thrown by every pipeline tool when neither the in-process service nor the HTTP fallback is usable. */
+export class PipelineUnavailableError extends Error {
+  readonly code = 'pipelineUnavailable'
+  constructor() {
+    super('Pipeline verification is unavailable: the worktable-pipeline service is not registered and no pipeline.auth web API account is configured (set it in the management panel). This does not block reporting; state in the report summary that pipeline verification did not run.')
+  }
+}
+
+/** One service error shape shared by both backends: HTTP statuses carried into thrown Errors. */
+interface StatusError extends Error { status?: number; code?: string; conflicts?: unknown }
+
+function statusOf(error: unknown): number | undefined {
+  return error && typeof error === 'object' ? Number((error as StatusError).status) || undefined : undefined
+}
+function codeOf(error: unknown): string | undefined {
+  return error && typeof error === 'object' && typeof (error as StatusError).code === 'string' ? (error as StatusError).code : undefined
+}
+
+/** HTTP fallback backend for the worktable web API (dsh-auth-gate password mode).
+ *  Logs in through the form login once, caches the session bearer token, and re-logins once on a 401.
+ *  The password is read at login time and never appears in return values, logs or error messages. */
+class HttpPipelineBackend implements WorktablePipelineService {
+  private token: { value: string; at: number } | undefined
+  constructor(readonly baseUrl: string, readonly username: string, private readonly password: () => string) {}
+  private base(): string { return this.baseUrl.replace(/\/+$/, '') }
+
+  private async login(): Promise<string> {
+    const cached = this.token
+    if (cached) return cached.value
+    const form = new URLSearchParams({ username: this.username, password: this.password() })
+    let response: Response
+    try {
+      response = await fetch(this.base() + '/auth/login', {
+        method: 'POST',
+        redirect: 'manual',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: form.toString(),
+      })
+    } catch (error) {
+      throw new Error(`Pipeline web API at ${this.baseUrl} is unreachable: ${error instanceof Error ? error.message : String(error)}`)
+    }
+    const setCookie = response.headers.get('set-cookie')
+    const value = setCookie ? /^[^=]+=([^;]*)/.exec(setCookie.trim())?.[1] : undefined
+    if (!value) {
+      if (response.status === 200) throw new Error('Pipeline web API login did not issue a session (TOTP-challenged deployments are not supported by pipeline tools).')
+      throw new Error('Pipeline web API login failed (check the pipeline.auth settings in the management panel).')
+    }
+    this.token = { value, at: Date.now() }
+    return value
+  }
+
+  private async request(path: string, init: RequestInit = {}, retried = false): Promise<Response> {
+    const token = await this.login()
+    const headers = { ...(init.headers as Record<string, string> | undefined), authorization: `Bearer ${token}` }
+    const response = await fetch(this.base() + path, { ...init, headers })
+    if (response.status === 401 && !retried) {
+      this.token = undefined
+      return this.request(path, init, true)
+    }
+    return response
+  }
+
+  private async json(response: Response, what: string): Promise<any> {
+    if (!response.ok) {
+      const body = await response.text().catch(() => '')
+      let parsed: any
+      try { parsed = JSON.parse(body) } catch { parsed = undefined }
+      const error: StatusError = new Error(`${what} failed: HTTP ${response.status}${parsed && parsed.message ? ` — ${parsed.message}` : ''}`)
+      error.status = response.status
+      error.code = parsed && typeof parsed.error === 'string' ? parsed.error : undefined
+      if (parsed && Array.isArray(parsed.conflicts)) error.conflicts = parsed.conflicts
+      throw error
+    }
+    return response.status === 204 ? undefined : response.json()
+  }
+
+  async list(): Promise<Array<{ id: string; name: string; stageCount: number; defaults: Record<string, unknown> }>> {
+    const data = await this.json(await this.request('/api/worktable/pipeline', { method: 'GET' }), 'Pipeline list')
+    const pipelines = data && data.config && Array.isArray(data.config.pipelines) ? data.config.pipelines : []
+    return pipelines
+      .filter((p: any) => p && typeof p.id === 'string' && p.id)
+      .map((p: any) => ({
+        id: p.id,
+        name: typeof p.name === 'string' && p.name ? p.name : p.id,
+        stageCount: Array.isArray(p.stages) ? p.stages.length : 0,
+        defaults: p.defaults && typeof p.defaults === 'object' && !Array.isArray(p.defaults) ? p.defaults : {},
+      }))
+  }
+
+  async run(pipelineId: string, body?: Record<string, unknown>, options?: { by?: string }): Promise<{ ok: true; accepted: true; runId: string; pipelineId: string; pipelineName: string }> {
+    const input = { ...(body ?? {}), by: options?.by ?? 'superagent', source: 'api' }
+    const data = await this.json(await this.request(`/api/worktable/pipeline/run/${encodeURIComponent(pipelineId)}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input),
+    }), 'Pipeline run')
+    return { ok: true, accepted: true, runId: String(data.runId), pipelineId: String(data.pipelineId), pipelineName: String(data.pipelineName) }
+  }
+
+  async status(runId: string): Promise<PipelineStatus> {
+    const id = String(runId || '')
+    const snap = await this.json(await this.request('/api/worktable/pipeline/queue', { method: 'GET' }), 'Pipeline status')
+    const server = snap && snap.server && typeof snap.server === 'object' ? snap.server : {}
+    const runEntry = (Array.isArray(server.runs) ? server.runs : []).find((e: any) => e && String(e.id) === id)
+    if (runEntry) return { state: 'running', source: 'live', pipelineId: runEntry.pipelineId, pipelineName: runEntry.pipelineName, by: runEntry.by, startedAt: Number(runEntry.startedAt) || undefined, stages: stageRows(runEntry) }
+    const queuedEntry = (Array.isArray(server.queue) ? server.queue : []).find((e: any) => e && String(e.id) === id)
+    if (queuedEntry) return { state: 'queued', source: 'live', pipelineId: queuedEntry.pipelineId, pipelineName: queuedEntry.pipelineName, by: queuedEntry.by, queuedAt: Number(queuedEntry.queuedAt) || undefined, stages: stageRows(queuedEntry) }
+    const finEntry = (Array.isArray(server.finished) ? server.finished : []).find((e: any) => e && String(e.id) === id)
+    if (finEntry) return { state: 'finished', source: 'live', status: finEntry.status, pipelineId: finEntry.pipelineId, pipelineName: finEntry.pipelineName, by: finEntry.by, startedAt: Number(finEntry.startedAt) || undefined, endedAt: Number(finEntry.endedAt) || undefined, stages: Array.isArray(finEntry.stages) ? finEntry.stages : [] }
+    /* finished 环形缓冲只保留 120s：回退全量配置的 history（响应体大，只扫最近 100 条）。 */
+    const store = await this.json(await this.request('/api/worktable/pipeline', { method: 'GET' }), 'Pipeline status')
+    const history = store && Array.isArray(store.history) ? store.history : []
+    const rec = history.slice(0, 100).find((r: any) => r && String(r.runId) === id)
+    if (rec) {
+      return {
+        state: 'finished', source: 'history', status: normalizeStatus(rec.status),
+        pipelineId: String(rec.pipelineId || ''), pipelineName: String(rec.pipeline || ''), by: String(rec.by || ''),
+        endedAt: Number(rec.ts) || undefined,
+        stages: Array.isArray(rec.logs) ? rec.logs.map((l: any) => ({ stage: String(l && l.stage || ''), status: normalizeStatus(l && l.status), dur: l && l.dur })) : undefined,
+      }
+    }
+    return { state: 'missing', source: 'live' }
+  }
+
+  async log(runId: string, stageId: string, opts?: { revision?: number; sinceEnd?: number; tailLines?: number }): Promise<{ text?: string; append?: string; baseLen: number; endLen: number; truncated: boolean; revision: number } | null> {
+    const query = new URLSearchParams({ runId: String(runId || ''), stageId: String(stageId || '') })
+    if (opts?.tailLines) query.set('tailLines', String(opts.tailLines))
+    const response = await this.request(`/api/worktable/pipeline/queue?${query}`, { method: 'GET' })
+    if (response.status === 304 || response.status === 404) return null
+    return this.json(response, 'Pipeline log')
+  }
+
+  async cancel(runId: string): Promise<{ ok: boolean; state: 'queued' | 'running' | 'missing' | 'forbidden' }> {
+    const data = await this.json(await this.request('/api/worktable/pipeline/queue', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'cancel', runId: String(runId || '') }),
+    }), 'Pipeline cancel')
+    return { ok: !!data.ok, state: data.state }
+  }
+}
+
+function stageRows(entry: any): Array<{ id?: string; stage: string; status: string; dur?: unknown }> {
+  const stages = Array.isArray(entry && entry.stages) ? entry.stages : []
+  const nodes = entry && entry.nodes && typeof entry.nodes === 'object' ? entry.nodes : {}
+  return stages.map((st: any) => {
+    const sid = String(st && st.id != null ? st.id : '')
+    const node = sid && nodes[sid] ? nodes[sid] : {}
+    return { ...(sid ? { id: sid } : {}), stage: String(st && (st.name ?? st.stage) != null ? (st.name ?? st.stage) : sid), status: String(node.status || st?.status || 'pending'), dur: node.dur ?? st?.dur }
+  })
+}
+function normalizeStatus(status: unknown): string {
+  const text = String(status || '').trim().toLowerCase()
+  if (text === 'success') return 'success'
+  if (text === 'cancelled') return 'cancelled'
+  return 'failure'
+}
+
+/** Resolves each call to the in-process service when registered, else to the HTTP fallback when
+ *  `pipeline.auth` is configured, else throws {@link PipelineUnavailableError}. The service is looked
+ *  up on every call (never cached) so worktable reloads and parallel plugin mounting order stay safe. */
+export class PipelineClient {
+  private httpBackend: HttpPipelineBackend | undefined
+  constructor(private readonly ctx: Context, private readonly settings: () => Settings) {}
+  private service(): WorktablePipelineService | undefined {
+    try {
+      const anyCtx = this.ctx as any
+      const svc = typeof anyCtx.get === 'function' ? anyCtx.get('worktable-pipeline') : anyCtx['worktable-pipeline']
+      return svc && typeof svc.run === 'function' ? svc as WorktablePipelineService : undefined
+    } catch { return undefined }
+  }
+  private http(): HttpPipelineBackend | undefined {
+    const cfg = this.settings().pipeline
+    if (!cfg.auth.username) return undefined
+    if (!this.httpBackend || this.httpBackend.baseUrl !== cfg.baseUrl || this.httpBackend.username !== cfg.auth.username) {
+      this.httpBackend = new HttpPipelineBackend(cfg.baseUrl, cfg.auth.username, () => this.settings().pipeline.auth.password)
+    }
+    return this.httpBackend
+  }
+  private via<T>(apply: (backend: WorktablePipelineService) => Promise<T>): Promise<T> {
+    const svc = this.service()
+    if (svc) return apply(svc)
+    const http = this.http()
+    if (http) return apply(http)
+    return Promise.reject(new PipelineUnavailableError())
+  }
+  list(): Promise<Array<{ id: string; name: string; stageCount: number; defaults: Record<string, unknown> }>> { return this.via(backend => backend.list()) }
+  run(pipelineId: string, body?: Record<string, unknown>): Promise<{ ok: true; accepted: true; runId: string; pipelineId: string; pipelineName: string }> {
+    return this.via(backend => backend.run(pipelineId, body, { by: this.settings().pipeline.by }))
+  }
+  status(runId: string): Promise<PipelineStatus> { return this.via(backend => backend.status(runId)) }
+  log(runId: string, stageId: string, opts?: { revision?: number; sinceEnd?: number; tailLines?: number }) { return this.via(backend => backend.log(runId, stageId, opts)) }
+  cancel(runId: string) { return this.via(backend => backend.cancel(runId)) }
+}
+
+const RESERVED_HINT = 'The target nodes are reserved by other users; retry in 10-15 minutes after the reservation window ends, or report blocked if the run cannot wait.'
+function rethrowReserved(error: unknown): never {
+  if (statusOf(error) === 403 && codeOf(error) === 'reserved') {
+    throw new Error(`${error instanceof Error ? error.message : String(error)}\n${RESERVED_HINT}`)
+  }
+  throw error
+}
+
+const interruptible = (ms: number, signal?: AbortSignal): Promise<void> => new Promise((resolve) => {
+  if (!signal) { setTimeout(resolve, ms); return }
+  if (signal.aborted) { resolve(); return }
+  const timer = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve() }, ms)
+  const onAbort = () => { clearTimeout(timer); resolve() }
+  signal.addEventListener('abort', onAbort, { once: true })
+})
+
+/** Pipeline verification tools registered on worker Sessions (see prompts/work.md). */
+export function pipelineTools(pipeline: PipelineClient, defaults: () => Settings['pipeline']): Tool[] {
+  return [
+    tool({
+      name: 'pipeline_list',
+      description: 'List the available worktable pipelines (id, name, stage count, run defaults); call before pipeline_run to resolve a name to an id.',
+      schema: z.object({}).strict(),
+      execute: async () => ({ pipelines: await pipeline.list() }),
+    }),
+    tool({
+      name: 'pipeline_run',
+      description: 'Submit a worktable pipeline run for pre-delivery verification (accepted into the execution queue, runs asynchronously); observe it with pipeline_wait, never by polling pipeline_status.',
+      schema: z.object({
+        pipeline: z.string().min(1).describe('Pipeline id, or its exact name as shown by pipeline_list.'),
+        branch: z.string().trim().min(1).max(300).optional().describe('Branch to run with; omit to use the pipeline default.'),
+        presets: z.array(z.string().min(1)).optional().describe('Preset task keys to include; omit to use the pipeline default.'),
+        environments: z.array(z.string().min(1)).optional().describe('Target node environment ids; omit to use the pipeline default.'),
+      }).strict(),
+      execute: async args => {
+        let pipelineId = args.pipeline
+        const list = await pipeline.list()
+        if (!list.some(p => p.id === args.pipeline)) {
+          const byName = list.filter(p => p.name === args.pipeline)
+          if (byName.length === 1) pipelineId = byName[0]!.id
+          else if (byName.length > 1) throw new Error(`Pipeline name "${args.pipeline}" is ambiguous; use the id from pipeline_list.`)
+          else throw new Error(`Unknown pipeline "${args.pipeline}"; call pipeline_list first.`)
+        }
+        const body: Record<string, unknown> = {}
+        if (args.branch) body.branch = args.branch
+        if (args.presets) body.presets = args.presets
+        if (args.environments) body.environmentIds = args.environments
+        try { return await pipeline.run(pipelineId, body) } catch (error) { rethrowReserved(error) }
+      },
+    }),
+    tool({
+      name: 'pipeline_status',
+      description: 'One-shot status of a pipeline run: queued/running/finished/missing with per-stage rows (live or from stored history). Never poll it in a loop—use pipeline_wait.',
+      schema: z.object({ run_id: z.string().min(1) }).strict(),
+      execute: async args => pipeline.status(args.run_id),
+    }),
+    tool({
+      name: 'pipeline_log',
+      description: 'Tail the log of one stage of a running pipeline run (live only; after it finishes read the archive or history entry).',
+      schema: z.object({
+        run_id: z.string().min(1),
+        stage: z.string().min(1).describe('Stage id, or stage name from pipeline_status.'),
+        tail_lines: z.number().int().min(1).max(2000).default(200),
+      }).strict(),
+      execute: async args => {
+        const status = await pipeline.status(args.run_id)
+        const rows = Array.isArray(status.stages) ? status.stages : []
+        const row = rows.find(r => r.id === args.stage || r.stage === args.stage)
+        const stageId = row && row.id ? row.id : args.stage
+        const log = await pipeline.log(args.run_id, stageId, { tailLines: args.tail_lines })
+        if (!log) return { available: false, hint: 'No live log for this stage: the run may have finished (logs live in the archive/history) or the stage is unknown.' }
+        return { available: true, ...(log.text !== undefined ? { text: log.text } : { append: log.append }), truncated: log.truncated, revision: log.revision }
+      },
+    }),
+    tool({
+      name: 'pipeline_wait',
+      description: 'Wait for a pipeline run to reach a terminal state, polling with growing intervals; may run for several minutes, so pass a timeout and keep it the last verification step. Returns the terminal status and stages, or {timeout:true,state} / {aborted:true,state}.',
+      schema: z.object({
+        run_id: z.string().min(1),
+        timeout_seconds: z.number().int().min(1).max(1800).optional().describe('Cap for this wait in seconds; defaults to the pipeline.waitTimeoutSeconds setting and never exceeds 1800.'),
+      }).strict(),
+      execute: async (args, signal) => {
+        const cap = Math.min(args.timeout_seconds ?? defaults().waitTimeoutSeconds, 1800)
+        const deadline = Date.now() + cap * 1000
+        const started = Date.now()
+        let wait = 2000
+        for (;;) {
+          const st = await pipeline.status(args.run_id)
+          if (st.state === 'finished' || st.state === 'missing') return { ...st, waited_seconds: Math.round((Date.now() - started) / 1000) }
+          if (signal?.aborted) return { aborted: true, state: st.state }
+          if (Date.now() + wait > deadline) return { timeout: true, state: st.state, waited_seconds: Math.round((Date.now() - started) / 1000) }
+          await interruptible(wait, signal)
+          wait = Math.min(wait + 3000, 15000)
+        }
+      },
+    }),
+  ]
+}

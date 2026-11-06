@@ -1,0 +1,278 @@
+/** Pipeline verification tools: in-process service backend, HTTP fallback backend (login, token cache,
+ *  401 re-login), unavailability, pipeline_wait terminal/timeout/abort paths, and the settings guard. */
+// Import assessment first: the tool.ts ↔ resources/executor/assessment import cycle resolves safely
+// only when assessment starts the graph (tool.ts is mid-initialization otherwise).
+import '../src/app/assessment.ts'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Context } from '@deepseek-ai/cordis'
+import { SettingsSchema, type PipelineConfig } from '../src/policy.ts'
+import { UserError } from '../src/core/index.ts'
+import { PipelineClient, PipelineUnavailableError, pipelineTools, type WorktablePipelineService } from '../src/app/tools/pipeline.ts'
+import { startRuntime, type Host } from './fixtures/host.ts'
+
+const settings = (pipeline?: Partial<PipelineConfig>) => SettingsSchema.parse(pipeline ? { pipeline } : {})
+const defaults = () => SettingsSchema.parse({}).pipeline
+
+/** A fake cordis context whose get() returns the given service (or undefined). */
+const fakeCtx = (service?: WorktablePipelineService): Context =>
+  ({ get: vi.fn((name: string) => name === 'worktable-pipeline' ? service : undefined) }) as unknown as Context
+
+function fakeService(overrides: Partial<WorktablePipelineService> = {}): WorktablePipelineService & { calls: string[] } {
+  const calls: string[] = []
+  return {
+    calls,
+    async list() { calls.push('list'); return [
+      { id: 'pl-1', name: '部署验证', stageCount: 2, defaults: { branch: 'main' } },
+      { id: 'pl-2', name: '回归', stageCount: 1, defaults: {} },
+    ] },
+    async run(pipelineId, body, options) { calls.push(`run:${pipelineId}:${JSON.stringify(body)}:${options?.by}`); return { ok: true, accepted: true, runId: 'svc-run-1', pipelineId, pipelineName: '部署验证' } },
+    async status() { calls.push('status'); return { state: 'finished', status: 'success', source: 'live' } },
+    async log() { calls.push('log'); return { text: 'tail', baseLen: 0, endLen: 4, truncated: false, revision: 1 } },
+    async cancel() { calls.push('cancel'); return { ok: true, state: 'running' } },
+    ...overrides,
+  } as WorktablePipelineService & { calls: string[] }
+}
+
+const tool = (client: PipelineClient, name: string) => {
+  const found = pipelineTools(client, defaults).find(t => t.name === name)
+  if (!found) throw new Error(`tool ${name} missing`)
+  return (args: unknown, signal?: AbortSignal) => found.execute(args, signal ?? new AbortController().signal)
+}
+
+describe('in-process service backend', () => {
+  it('lists pipelines and reports the service lookup per call (never cached)', async () => {
+    const service = fakeService()
+    const ctx = fakeCtx(service)
+    const client = new PipelineClient(ctx, () => settings())
+    await tool(client, 'pipeline_list')({})
+    await tool(client, 'pipeline_status')({ run_id: 'svc-run-1' })
+    expect(service.calls).toEqual(['list', 'status'])
+    expect((ctx.get as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('runs a pipeline by id and by unique name, attributing the run to settings.pipeline.by', async () => {
+    const service = fakeService()
+    const client = new PipelineClient(fakeCtx(service), () => settings({ by: 'superagent-bot' }))
+    const byId = await tool(client, 'pipeline_run')({ pipeline: 'pl-1', branch: 'feat-x' })
+    expect(byId).toMatchObject({ runId: 'svc-run-1', accepted: true })
+    expect(service.calls.filter(call => call.startsWith('run:')))
+      .toEqual(['run:pl-1:{"branch":"feat-x"}:superagent-bot'])
+    const byName = await tool(client, 'pipeline_run')({ pipeline: '回归' })
+    expect(service.calls.filter(call => call.startsWith('run:'))[1]).toBe('run:pl-2:{}:superagent-bot')
+    expect(byName).toMatchObject({ runId: 'svc-run-1' })
+  })
+
+  it('refuses unknown or ambiguous pipeline names without running anything', async () => {
+    const service = fakeService({ async list() { return [{ id: 'a', name: '同名', stageCount: 0, defaults: {} }, { id: 'b', name: '同名', stageCount: 0, defaults: {} }] } })
+    const client = new PipelineClient(fakeCtx(service), () => settings())
+    await expect(tool(client, 'pipeline_run')({ pipeline: '不存在' })).rejects.toThrow('Unknown pipeline')
+    await expect(tool(client, 'pipeline_run')({ pipeline: '同名' })).rejects.toThrow('ambiguous')
+    expect(service.calls.filter(call => call.startsWith('run:'))).toEqual([])
+  })
+
+  it('translates a 403 reserved rejection into a retry/blocked hint', async () => {
+    const reserved = Object.assign(new Error('节点已被预留给其他用户：节点A(10.0.0.1) 预留给 u1，至 2026-11-06T10:00:00.000Z'), { status: 403, code: 'reserved' })
+    const service = fakeService({ async run() { throw reserved } })
+    const client = new PipelineClient(fakeCtx(service), () => settings())
+    await expect(tool(client, 'pipeline_run')({ pipeline: 'pl-1' })).rejects.toThrow(/retry in 10-15 minutes|预留给其他用户/)
+  })
+
+  it('tails a stage log by stage name through the status rows', async () => {
+    const service = fakeService({
+      async status() { return { state: 'running', source: 'live', stages: [{ id: 's2', stage: '测试', status: 'running' }] } },
+    })
+    const client = new PipelineClient(fakeCtx(service), () => settings())
+    const result = await tool(client, 'pipeline_log')({ run_id: 'svc-run-1', stage: '测试' })
+    expect(result).toMatchObject({ available: true, text: 'tail' })
+    expect(service.calls).toContain('log')
+  })
+})
+
+describe('HTTP fallback backend', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  const jsonResponse = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } })
+
+  it('logs in with a form post, caches the bearer token, and re-logins once on a 401', async () => {
+    const calls: Array<{ url: string; auth?: string | null }> = []
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/auth/login')) {
+        expect(init?.headers).toMatchObject({ 'content-type': 'application/x-www-form-urlencoded' })
+        expect(String(init?.body)).toContain('username=bot')
+        return new Response(null, { status: 302, headers: { 'set-cookie': 'dsh_auth_x=session-token-1; Max-Age=99; Path=/; HttpOnly' } })
+      }
+      calls.push({ url, auth: (init?.headers as Record<string, string>)?.authorization })
+      if (calls.length === 1 && !calls[0]!.auth?.includes('session-token-1')) return jsonResponse(401, { error: 'unauthorized' })
+      if (url.includes('/api/worktable/pipeline/queue?')) return jsonResponse(200, { text: 'tail', baseLen: 0, endLen: 4, truncated: false, revision: 1 })
+      return jsonResponse(200, {})
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const client = new PipelineClient(fakeCtx(undefined), () => settings({ auth: { username: 'bot', password: 'secret' } }))
+    const first = await tool(client, 'pipeline_log')({ run_id: 'api-1', stage: 's1' }) as Record<string, unknown>
+    expect(first).toMatchObject({ available: true, text: 'tail' })
+    expect(calls[0]!.auth).toBe('Bearer session-token-1')
+    // 第二次调用带缓存 token，不再登录
+    const second = await tool(client, 'pipeline_log')({ run_id: 'api-1', stage: 's1' })
+    expect(second).toMatchObject({ available: true })
+    const logins = fetchMock.mock.calls.filter(call => String(call[0]).endsWith('/auth/login'))
+    expect(logins.length).toBe(1)
+  })
+
+  it('re-logins once when a call returns 401, then fails clearly on a second 401', async () => {
+    let tokenSeq = 0
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/auth/login')) {
+        tokenSeq += 1
+        return new Response(null, { status: 302, headers: { 'set-cookie': `dsh_auth_x=token-${tokenSeq}; Path=/` } })
+      }
+      if (url.includes('/api/worktable/pipeline/queue')) return jsonResponse(401, { error: 'unauthorized' })
+      return jsonResponse(200, {})
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const client = new PipelineClient(fakeCtx(undefined), () => settings({ auth: { username: 'bot', password: 'secret' } }))
+    // 第一次 pipeline_log：登录 → 401 → 重登一次 → 仍 401 → 抛出错误（不第三次登录）
+    await expect(tool(client, 'pipeline_log')({ run_id: 'api-1', stage: 's1' })).rejects.toThrow(/HTTP 401/)
+    const logins = fetchMock.mock.calls.filter(call => String(call[0]).endsWith('/auth/login'))
+    expect(logins.length).toBe(2)
+  })
+
+  it('maps queue snapshot entries and history into the status contract', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/auth/login')) return new Response(null, { status: 302, headers: { 'set-cookie': 'dsh_auth_x=tok; Path=/' } })
+      if (url.includes('/api/worktable/pipeline/queue')) {
+        return jsonResponse(200, { server: { runs: [], queue: [], finished: [{ id: 'api-9', pipelineId: 'pl-1', pipelineName: '部署验证', by: 'bot', source: 'api', status: 'failure', dur: 3, startedAt: 1, endedAt: 4, stages: [{ stage: '检查', status: 'success', dur: 1 }] }] } })
+      }
+      if (url.endsWith('/api/worktable/pipeline')) {
+        return jsonResponse(200, { config: { pipelines: [{ id: 'pl-1', name: '部署验证', stages: [{}], defaults: {} }] }, history: [{ runId: 'api-old', pipeline: '部署验证', status: 'success', ts: 9, logs: [] }] })
+      }
+      return jsonResponse(200, {})
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const client = new PipelineClient(fakeCtx(undefined), () => settings({ auth: { username: 'bot', password: 'secret' } }))
+    const finished = await tool(client, 'pipeline_status')({ run_id: 'api-9' }) as Record<string, unknown>
+    expect(finished).toMatchObject({ state: 'finished', status: 'failure', source: 'live' })
+    const fromHistory = await tool(client, 'pipeline_status')({ run_id: 'api-old' }) as Record<string, unknown>
+    expect(fromHistory).toMatchObject({ state: 'finished', status: 'success', source: 'history', endedAt: 9 })
+    const missing = await tool(client, 'pipeline_status')({ run_id: 'api-nope' }) as Record<string, unknown>
+    expect(missing).toMatchObject({ state: 'missing' })
+  })
+
+  it('never surfaces the password in errors', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/auth/login')) return jsonResponse(200, '<html>login</html>', { 'content-type': 'text/html' })
+      throw new Error('unreachable')
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const client = new PipelineClient(fakeCtx(undefined), () => settings({ auth: { username: 'bot', password: 'top-secret' } }))
+    let message = ''
+    await tool(client, 'pipeline_list')({}).catch(error => { message = String(error && error.message ? error.message : error) })
+    expect(message).not.toContain('top-secret')
+    expect(message).toMatch(/login|TOTP/i)
+  })
+})
+
+describe('unavailability and pipeline_wait', () => {
+  it('throws a structured pipelineUnavailable error when neither backend exists', async () => {
+    const client = new PipelineClient(fakeCtx(undefined), () => settings())
+    await expect(tool(client, 'pipeline_list')({})).rejects.toThrow(PipelineUnavailableError)
+    await expect(tool(client, 'pipeline_list')({})).rejects.toMatchObject({ code: 'pipelineUnavailable' })
+  })
+
+  it('pipeline_wait returns the terminal status immediately when already finished', async () => {
+    const client = new PipelineClient(fakeCtx(fakeService()), () => settings())
+    const result = await tool(client, 'pipeline_wait')({ run_id: 'svc-run-1' }) as Record<string, unknown>
+    expect(result).toMatchObject({ state: 'finished', status: 'success' })
+    expect(result.waited_seconds).toBe(0)
+  })
+
+  it('pipeline_wait returns timeout:true without sleeping past a short cap', async () => {
+    const service = fakeService({ async status() { return { state: 'queued', source: 'live' } } })
+    const client = new PipelineClient(fakeCtx(service), () => settings())
+    const started = Date.now()
+    const result = await tool(client, 'pipeline_wait')({ run_id: 'svc-run-1', timeout_seconds: 1 }) as Record<string, unknown>
+    expect(result).toMatchObject({ timeout: true, state: 'queued' })
+    expect(Date.now() - started).toBeLessThan(1_500)
+  })
+
+  it('pipeline_wait returns aborted:true when the tool signal fires', async () => {
+    const service = fakeService({ async status() { return { state: 'running', source: 'live' } } })
+    const client = new PipelineClient(fakeCtx(service), () => settings({ waitTimeoutSeconds: 30 }))
+    const controller = new AbortController()
+    const pending = tool(client, 'pipeline_wait')({ run_id: 'svc-run-1' }, controller.signal)
+    setTimeout(() => controller.abort(), 50)
+    const result = await pending as Record<string, unknown>
+    expect(result).toMatchObject({ aborted: true, state: 'running' })
+  })
+})
+
+describe('settings integration', () => {
+  let h: Host
+  beforeEach(async () => { h = await startRuntime() })
+  afterEach(async () => { await h.stop() })
+
+  it('parses legacy settings without a pipeline block by filling defaults', () => {
+    const parsed = SettingsSchema.parse({ paused: true })
+    expect(parsed.pipeline).toEqual({ auth: { username: '', password: '' }, baseUrl: 'http://127.0.0.1:3051', by: 'superagent', waitTimeoutSeconds: 600 })
+  })
+
+  it('exposes the pipeline block in the settings view and block read', () => {
+    const view = h.runtime.settings.view() as Record<string, unknown>
+    expect(view.pipeline).toMatchObject({ revision: expect.any(Number), value: { by: 'superagent', waitTimeoutSeconds: 600 } })
+    const block = h.runtime.settings.block('pipeline')
+    expect(block.value).toMatchObject({ by: 'superagent' })
+  })
+
+  it('lets only the panel change the web API credentials, and accepts tool saves of other pipeline fields', async () => {
+    const revision = h.runtime.store.blockRevision('pipeline')
+    const current = h.runtime.settings.block('pipeline').value as PipelineConfig
+    await expect(h.runtime.settings.save('pipeline', { ...current, auth: { username: 'bot', password: 'secret' } }, revision, 'tool'))
+      .rejects.toMatchObject({ code: 'panelOnlyPipelineAuth' })
+    await expect(h.runtime.settings.save('pipeline', { ...current, waitTimeoutSeconds: 300 }, revision, 'tool'))
+      .resolves.toMatchObject({ saved: true })
+    expect((h.runtime.settings.block('pipeline').value as PipelineConfig).waitTimeoutSeconds).toBe(300)
+    await expect(h.runtime.settings.save('pipeline', { ...current, auth: { username: 'bot', password: 'secret' } }, h.runtime.store.blockRevision('pipeline'), 'panel'))
+      .resolves.toMatchObject({ saved: true })
+  })
+
+  it('accepts the pipeline block over the management HTTP route', async () => {
+    const revision = h.runtime.store.blockRevision('pipeline')
+    const current = h.runtime.settings.block('pipeline').value as PipelineConfig
+    const response = await h.api('PUT', 'settings/pipeline', { value: { ...current, by: 'svc-bot' }, revision })
+    expect(response.status).toBe(200)
+    expect((h.runtime.settings.block('pipeline').value as PipelineConfig).by).toBe('svc-bot')
+  })
+
+  it('registers the five pipeline tools on a worker Session and keeps them off the main Session', async () => {
+    const { sessionId } = await h.acceptedTicket((await import('./fixtures/host.ts')).feishu('1', '@bot 修复回归'))
+    for (const name of ['pipeline_list', 'pipeline_run', 'pipeline_status', 'pipeline_log', 'pipeline_wait']) {
+      expect(h.tools.get(sessionId)?.has(name), name).toBe(true)
+      expect(h.tools.get(h.runtime.masterId)?.has(name), name).toBe(false)
+    }
+    const unavailable = await h.runTool(sessionId, 'pipeline_list', {}).catch(error => error as PipelineUnavailableError)
+    expect(unavailable).toMatchObject({ code: 'pipelineUnavailable' })
+  })
+
+  it('serves an in-process fake service to a worker Session tool call', async () => {
+    const service = fakeService()
+    h.ctx.reflect.provide('worktable-pipeline', service)
+    try {
+      const { sessionId } = await h.acceptedTicket((await import('./fixtures/host.ts')).feishu('2', '@bot 修复回归'))
+      const result = await h.runTool(sessionId, 'pipeline_run', { pipeline: '回归' }) as Record<string, unknown>
+      expect(result).toMatchObject({ runId: 'svc-run-1' })
+    } finally {
+      // cordis provide 的 disposer：移除 fake 服务，避免泄漏到其他用例
+      ;(h.ctx as any).reflect?.dispose?.('worktable-pipeline')
+    }
+  })
+})
+
+describe('UserError code', () => {
+  it('renders the panel-only pipeline auth message', () => {
+    expect(new UserError('panelOnlyPipelineAuth').message).toContain('management panel')
+  })
+})

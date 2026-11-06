@@ -96,15 +96,30 @@ export const ExecutorConfigSchema = z.object({
   blockedCommands: z.array(CommandNameSchema).default([]),
 }).strict()
 export const SourceInstanceSchema = z.object({ enabled: z.boolean().default(true), config: z.record(z.string(), z.unknown()).default({}) }).strict()
+/** Pipeline verification settings: HTTP fallback credentials for the worktable web API, run attribution, and pipeline_wait defaults.
+ *  When the in-process `worktable-pipeline` cordis service is unavailable, worker tools fall back to HTTP against `baseUrl`
+ *  and log in once with `auth`, caching the session bearer token (re-login once on 401). `by` attributes runs
+ *  (BY/EXECUTOR variables, history signature, reservation admin check on the worktable side). */
+export const PipelineConfigSchema = z.object({
+  auth: z.object({
+    username: z.string().trim().max(200).default(''),
+    password: z.string().max(500).default(''),
+  }).strict().default({ username: '', password: '' }),
+  baseUrl: z.string().trim().url().default('http://127.0.0.1:3051'),
+  by: z.string().trim().max(100).default('superagent'),
+  waitTimeoutSeconds: z.number().int().min(1).max(3600).default(600),
+}).strict()
+export type PipelineConfig = z.infer<typeof PipelineConfigSchema>
 export const SettingsSchema = z.object({
   paused: z.boolean().default(false),
   sources: z.record(z.string().regex(/^[a-z][a-z0-9-]*$/), SourceInstanceSchema).default({}),
   policy: PolicyConfigSchema.default(() => PolicyConfigSchema.parse({})),
   eval: EvalConfigSchema.default(() => EvalConfigSchema.parse({})),
   executor: ExecutorConfigSchema.default(() => ExecutorConfigSchema.parse({})),
+  pipeline: PipelineConfigSchema.default(() => PipelineConfigSchema.parse({})),
 }).strict()
 export type Settings = z.infer<typeof SettingsSchema>
-export type SettingsBlock = 'policy' | 'eval' | 'executor' | `source:${string}`
+export type SettingsBlock = 'policy' | 'eval' | 'executor' | 'pipeline' | `source:${string}`
 export type SettingsSave = SettingsBlock | 'pause'
 export type SettingsOrigin = 'panel' | 'tool' | 'sync'
 

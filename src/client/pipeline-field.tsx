@@ -1,5 +1,5 @@
-/** Searchable worktable pipeline picker for the Execution settings. */
-import { useEffect, useId, useState } from 'react'
+/** Searchable worktable pipeline picker for the Execution settings: one input whose own dropdown its text filters. */
+import { useEffect, useId, useState, type KeyboardEvent } from 'react'
 import type { PipelineOption } from '../app/api.ts'
 import { Button, Icon, InfoTip, Input } from './controls.tsx'
 import { usePanel } from './provider.tsx'
@@ -11,38 +11,68 @@ const labelOf = (pipeline: PipelineOption, stages: string) => `${pipeline.name}ï
 
 export function PipelineDefaultField({ value, onChange }: { value: string; onChange: (next: string) => void }) {
   const { t, call } = usePanel()
-  const selectId = useId()
-  const [query, setQuery] = useState('')
+  const inputId = useId()
+  const listId = useId()
+  const [open, setOpen] = useState(false)
+  const [typed, setTyped] = useState<string>()
+  const [active, setActive] = useState(0)
   const [pipelines, setPipelines] = useState<PipelineOption[]>()
   const [error, setError] = useState<string>()
   const [reloads, setReloads] = useState(0)
   useEffect(() => {
-    let active = true
+    let live = true
     setError(undefined)
-    call('GET pipelines').then(list => { if (active) setPipelines(list) },
-      failure => { if (active) setError(errorText(failure)) })
-    return () => { active = false }
+    call('GET pipelines').then(list => { if (live) setPipelines(list) },
+      failure => { if (live) setError(errorText(failure)) })
+    return () => { live = false }
   }, [call, reloads])
   const current = value.trim()
   const selected = pipelines?.find(pipeline => pipeline.id === current || pipeline.name === current)
-  const needle = query.trim().toLocaleLowerCase()
-  const found = pipelines?.filter(pipeline => matches(pipeline, needle)) ?? []
-  const options = selected && !found.some(pipeline => pipeline.id === selected.id) ? [selected, ...found] : found
+  const stageCount = (pipeline: PipelineOption) => t('pipelineStages', { count: pipeline.stageCount })
+  const shown = selected ? labelOf(selected, stageCount(selected))
+    : current ? (pipelines ? t('pipelineDefaultMissing', { pipeline: current }) : current) : ''
+  const query = (typed ?? '').trim().toLocaleLowerCase()
+  const rows: { key: string; id: string; label: string }[] = !pipelines ? [] : [
+    { key: '', id: '', label: t('pipelineDefaultEmpty') },
+    ...(current && !selected ? [{ key: 'missing', id: current, label: t('pipelineDefaultMissing', { pipeline: current }) }] : []),
+    ...pipelines.filter(pipeline => matches(pipeline, query))
+      .map(pipeline => ({ key: pipeline.id, id: pipeline.id, label: labelOf(pipeline, stageCount(pipeline)) })),
+  ]
+  const optionId = (index: number) => `${listId}-${index}`
+  const openList = () => { setOpen(true); setTyped(undefined); setActive(0) }
+  const close = () => { setOpen(false); setTyped(undefined) }
+  const choose = (id: string) => { if (id !== current) onChange(id); close() }
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Escape' && open) { event.preventDefault(); close() }
+    else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      if (!open) { setOpen(true); return }
+      const next = event.key === 'ArrowDown' ? Math.min(active + 1, rows.length - 1) : Math.max(active - 1, 0)
+      setActive(next)
+      document.getElementById(optionId(next))?.scrollIntoView?.({ block: 'nearest' })
+    } else if (event.key === 'Enter' && open) {
+      event.preventDefault()
+      const row = rows[active]
+      if (row) choose(row.id)
+    }
+  }
   return <div className="dt-field">
-    <span className="dt-field-head"><label htmlFor={selectId}>{t('pipelineDefault')}</label><InfoTip text={t('pipelineDefaultHint')} /></span>
-    <div className="dt-pipeline-picker">
-      <Input type="search" icon={<Icon name="search" />} value={query} placeholder={t('pipelineSearch')} aria-label={t('pipelineSearch')}
-        spellCheck={false} disabled={!pipelines} onChange={event => setQuery(event.target.value)} />
-      <div className="dt-pipeline-select-row">
-        <select id={selectId} className="dt-select" value={selected?.id ?? value} disabled={!pipelines}
-          aria-label={t('pipelineDefault')} onChange={event => onChange(event.target.value)}>
-          <option value="">{t('pipelineDefaultEmpty')}</option>
-          {current && !selected && <option value={current}>{t('pipelineDefaultMissing', { pipeline: current })}</option>}
-          {options.map(pipeline => <option key={pipeline.id} value={pipeline.id}>{labelOf(pipeline,
-            t('pipelineStages', { count: pipeline.stageCount }))}</option>)}
-        </select>
+    <span className="dt-field-head"><label htmlFor={inputId}>{t('pipelineDefault')}</label><InfoTip text={t('pipelineDefaultHint')} /></span>
+    <div className="dt-pipeline-picker" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) close() }}>
+      <div className="dt-pipeline-combo">
+        <Input id={inputId} type="text" role="combobox" icon={<Icon name="search" />} value={open ? typed ?? shown : shown}
+          placeholder={t('pipelineSearch')} aria-expanded={open} aria-controls={listId} aria-autocomplete="list"
+          aria-activedescendant={open && rows[active] ? optionId(active) : undefined}
+          spellCheck={false} disabled={!pipelines} onFocus={openList}
+          onClick={() => { if (!open) openList() }}
+          onChange={event => { setTyped(event.target.value); setOpen(true); setActive(0) }} onKeyDown={onKeyDown} />
         <Button variant="outline" size="sm" icon={<Icon name="refresh" />} aria-label={t('pipelineReload')} title={t('pipelineReload')}
           onClick={() => setReloads(count => count + 1)}>{t('pipelineReload')}</Button>
+        {open && <div role="listbox" id={listId} className="dt-pipeline-options" aria-label={t('pipelineDefault')}>
+          {rows.map((row, index) => <button key={row.key || 'empty'} type="button" role="option" id={optionId(index)}
+            aria-selected={row.id === current} data-active={index === active || undefined} className="dt-pipeline-option"
+            onMouseEnter={() => setActive(index)} onClick={() => choose(row.id)}>{row.label}</button>)}
+        </div>}
       </div>
       {error && <p className="dt-error">{t('pipelineListError', { error })}</p>}
     </div>

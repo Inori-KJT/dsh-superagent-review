@@ -74,48 +74,90 @@ it('loads configuration history on demand with localized changes, Source field l
     '因策略变更通知了 1 个进行中的工单：修复回归']) expect(text()).toContain(expected)
 })
 
-it('loads all pipelines, filters them by name or id, and saves the selected pipeline id', async () => {
+it('loads all pipelines into one input, filters them by the typed text, and saves the chosen pipeline id', async () => {
   await mount()
   await click(zh['tab.execution'])
   await click(find(zh['tab.settings'], '.dt-status-head button'))
   expect(server.requests.filter(request => request.path === 'pipelines')).toHaveLength(1)
-  const search = field<HTMLInputElement>(zh.pipelineSearch)
-  const select = field<HTMLSelectElement>(zh.pipelineDefault)
-  expect([...select.options].map(option => option.textContent)).toEqual(['未配置默认', '部署验证（pl-deploy）· 3 个阶段',
-    '回归验证（pl-regression）· 2 个阶段', 'Smoke Pipeline（pl-smoke）· 1 个阶段'])
-  await type(search, 'REGRESSION')
-  expect([...select.options].map(option => option.textContent)).toEqual(['未配置默认', '回归验证（pl-regression）· 2 个阶段'])
-  await type(select, 'pl-regression')
+  const combo = field<HTMLInputElement>(zh.pipelineDefault)
+  const options = () => all('.dt-pipeline-option').map(option => option.textContent)
+  expect(combo.value).toBe('')
+  expect(options()).toEqual([])
+  await act(async () => { combo.focus() })
+  await settle()
+  expect(options()).toEqual(['未配置默认', '部署验证（pl-deploy）· 3 个阶段', '回归验证（pl-regression）· 2 个阶段',
+    'Smoke Pipeline（pl-smoke）· 1 个阶段'])
+  await type(combo, 'REGRESSION')
+  expect(options()).toEqual(['未配置默认', '回归验证（pl-regression）· 2 个阶段'])
+  await click('回归验证（pl-regression）· 2 个阶段')
+  expect(options()).toEqual([])
+  expect(combo.value).toBe('回归验证（pl-regression）· 2 个阶段')
   await click(zh.save)
   expect(server.settings.pipeline.defaultPipeline).toBe('pl-regression')
   const saved = server.requests.find(request => request.method === 'PUT' && request.path === 'settings/pipeline')
   expect(saved?.body).toMatchObject({ value: { defaultPipeline: 'pl-regression' } })
 })
 
-it('keeps a legacy exact-name or removed default selectable without rewriting it until a person chooses another value', async () => {
+it('moves through the pipeline list with the arrow keys, chooses with Enter and reverts with Escape', async () => {
+  await mount()
+  await click(zh['tab.execution'])
+  await click(find(zh['tab.settings'], '.dt-status-head button'))
+  const combo = field<HTMLInputElement>(zh.pipelineDefault)
+  const key = async (name: string) => {
+    await act(async () => { combo.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })) })
+    await settle()
+  }
+  // Closed: the arrows open the list without changing the text; Enter picks the highlighted row.
+  await key('ArrowDown')
+  expect(all('.dt-pipeline-option').map(option => option.textContent)).toEqual(['未配置默认', '部署验证（pl-deploy）· 3 个阶段',
+    '回归验证（pl-regression）· 2 个阶段', 'Smoke Pipeline（pl-smoke）· 1 个阶段'])
+  expect(combo.value).toBe('')
+  await key('ArrowDown')
+  await key('Enter')
+  expect(all('.dt-pipeline-option')).toEqual([])
+  expect(combo.value).toBe('部署验证（pl-deploy）· 3 个阶段')
+  // Escape closes the list and drops the typed filter without touching the chosen value.
+  await act(async () => { combo.focus() })
+  await settle()
+  await type(combo, 'xyz')
+  expect(all('.dt-pipeline-option').map(option => option.textContent)).toEqual(['未配置默认'])
+  await key('Escape')
+  expect(all('.dt-pipeline-option')).toEqual([])
+  expect(combo.value).toBe('部署验证（pl-deploy）· 3 个阶段')
+  // Clicking the already-focused input opens the list again.
+  await click(combo)
+  expect(all('.dt-pipeline-option')).not.toEqual([])
+  await key('Escape')
+  await click(zh.discard)
+  expect(combo.value).toBe('')
+})
+
+it('keeps a legacy exact-name or removed default shown without rewriting it until a person chooses another value', async () => {
   server.settings = { ...server.settings, pipeline: { ...server.settings.pipeline, defaultPipeline: '回归验证' } }
   await mount()
   await click(zh['tab.execution'])
   await click(find(zh['tab.settings'], '.dt-status-head button'))
-  const select = field<HTMLSelectElement>(zh.pipelineDefault)
-  expect(select.value).toBe('pl-regression')
+  const combo = field<HTMLInputElement>(zh.pipelineDefault)
+  expect(combo.value).toBe('回归验证（pl-regression）· 2 个阶段')
   expect(all('.dt-savebar')).toHaveLength(0)
-  await type(select, '')
+  await act(async () => { combo.focus() })
+  await settle()
+  await click('未配置默认')
+  expect(combo.value).toBe('')
   await click(zh.save)
   expect(server.settings.pipeline.defaultPipeline).toBe('')
-  await remount()
-  await click(zh['tab.execution'])
-  await click(find(zh['tab.settings'], '.dt-status-head button'))
   server.settings = { ...server.settings, pipeline: { ...server.settings.pipeline, defaultPipeline: 'removed-pipeline' } }
   server.revisions.pipeline = (server.revisions.pipeline ?? 0) + 1
   await remount()
   await click(zh['tab.execution'])
   await click(find(zh['tab.settings'], '.dt-status-head button'))
-  const current = field<HTMLSelectElement>(zh.pipelineDefault)
-  expect(current.value).toBe('removed-pipeline')
-  expect(current.selectedOptions[0]?.textContent).toBe('removed-pipeline（当前配置；不在流水线列表中）')
-  await type(field<HTMLInputElement>(zh.pipelineSearch), 'smoke')
-  expect([...current.options].map(option => option.value)).toEqual(['', 'removed-pipeline', 'pl-smoke'])
+  const removed = field<HTMLInputElement>(zh.pipelineDefault)
+  expect(removed.value).toBe('removed-pipeline（当前配置；不在流水线列表中）')
+  await act(async () => { removed.focus() })
+  await settle()
+  await type(removed, 'smoke')
+  expect(all('.dt-pipeline-option').map(option => option.textContent))
+    .toEqual(['未配置默认', 'removed-pipeline（当前配置；不在流水线列表中）', 'Smoke Pipeline（pl-smoke）· 1 个阶段'])
 })
 
 it('reports a pipeline catalog failure and reloads it without losing the current setting', async () => {
@@ -125,12 +167,13 @@ it('reports a pipeline catalog failure and reloads it without losing the current
   await click(zh['tab.execution'])
   await click(find(zh['tab.settings'], '.dt-status-head button'))
   expect(text()).toContain('无法加载流水线列表，仍保留当前配置：worktable stopped')
-  expect(field<HTMLSelectElement>(zh.pipelineDefault).disabled).toBe(true)
+  const combo = field<HTMLInputElement>(zh.pipelineDefault)
+  expect(combo.disabled).toBe(true)
+  expect(combo.value).toBe('pl-deploy')
   server.pipelineError = undefined
   await click(zh.pipelineReload)
-  const select = field<HTMLSelectElement>(zh.pipelineDefault)
-  expect(select.disabled).toBe(false)
-  expect(select.value).toBe('pl-deploy')
+  expect(combo.disabled).toBe(false)
+  expect(combo.value).toBe('部署验证（pl-deploy）· 3 个阶段')
   expect(server.settings.pipeline.defaultPipeline).toBe('pl-deploy')
 })
 

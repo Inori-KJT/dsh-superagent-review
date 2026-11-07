@@ -49,7 +49,8 @@
     "build": "tsdown",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "check": "pnpm typecheck && pnpm test && pnpm build"
+    "check": "pnpm typecheck && pnpm test && pnpm build",
+    "publish:npmmirror": "node scripts/publish-npmmirror.mjs"
   },
   "engines": {
     "node": "^22.19.0 || >=24.0.0",

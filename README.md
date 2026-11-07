@@ -35,6 +35,24 @@ Read the numbered documents in order; each builds only on the ones before it.
 
 `pnpm check` runs the typecheck, the tests and the build.
 
+## Publishing
+
+To ship the built package to [registry.npmmirror.com](https://registry.npmmirror.com)
+(the npm mirror reachable inside corporate networks), run:
+
+```bash
+export NPPMIRROR_TOKEN=<token>   # or NPM_TOKEN; not needed for --dry-run
+pnpm publish:npmmirror           # add --dry-run to rehearse without uploading
+```
+
+`scripts/publish-npmmirror.mjs` preflights the registry (reachability + version
+conflict check), rebuilds, publishes with `npm publish --ignore-scripts`, then
+polls `npm view` until the version is visible. The package is marked
+`"private": true` for day-to-day development; the script removes the flag
+transiently for packaging and restores it afterwards. Consumers install with
+`npm install dsh-superagent@<version> --registry=https://registry.npmmirror.com`
+or `dsh plugin --profile web add dsh-superagent@<version>`.
+
 ## License
 
 [MIT](LICENSE)

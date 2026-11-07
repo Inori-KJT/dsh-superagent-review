@@ -3,3 +3,6 @@ lib/
 .artifacts/
 .env
 coverage/
+
+# Isolated git worktrees (parallel landing)
+/.worktrees/

@@ -71,11 +71,11 @@ export function executable(name: string, path: string, exclude?: string): string
   throw new Error(`${name} is not an executable file${isAbsolute(name) ? '' : ' on PATH'}`)
 }
 
-export type Probe = (argv: string[]) => Promise<string>
+export type Probe = (argv: string[], input?: string) => Promise<string>
 /** Run startup checks through DSH's worker subprocess service with worker shims removed from PATH so a `gh` wrapper script reaches the real binary. */
 export function workerProbe(subprocess: SubprocessRuntime, stateDir: string, cwd: string, signal: AbortSignal): Probe {
   const path = withoutDirectory(process.env.PATH ?? '', workerBin(stateDir))
-  return argv => runAsWorker(subprocess, ['env', `PATH=${path}`, ...argv], cwd, AbortSignal.any([signal, AbortSignal.timeout(60_000)]))
+  return (argv, input) => runAsWorker(subprocess, ['env', `PATH=${path}`, ...argv], cwd, AbortSignal.any([signal, AbortSignal.timeout(60_000)]), undefined, input)
 }
 
 const GithubUser = z.object({ login: z.string().regex(/^[A-Za-z0-9_-]+$/), id: z.union([z.number().int().positive(), z.string().min(1)]), email: z.string().nullish() })
@@ -87,6 +87,17 @@ function parsed<T>(schema: z.ZodType<T>, text: string): T | undefined {
   try { value = JSON.parse(text) } catch { return undefined /* Non-JSON output; the caller surfaces the setup failure. */ }
   const result = schema.safeParse(value)
   return result.success ? result.data : undefined
+}
+/** Verify a GitCode token through the CLI's `/user` login, store its 0600 credentials, and return the API-reported account. */
+export async function loginGitCode(machine: Machine, name: string, token: string, probe: Probe, path = process.env.PATH ?? '') {
+  if (!name) throw new SetupError('agentCliUnset')
+  let cli: string
+  try { cli = executable(name, path, workerBin(machine.stateDir)) } catch (error) { throw new SetupError('agentCliMissing', { output: reason(error) }) }
+  const text = await probe([cli, 'auth', 'login', '--token-stdin', '--format', 'json'], token)
+    .catch((error: unknown) => { throw new SetupError('agentCliSignedOut', { output: reason(error) }) })
+  const account = parsed(GithubUser.pick({ login: true }), text)
+  if (!account) throw new SetupError('agentCliNoAccount')
+  return { login: account.login, restarting: true as const }
 }
 /** Verify the agent's GitHub CLI identity and push access to the configured repository. */
 export async function resolveDeployment(machine: Machine, github: unknown, probe: Probe, path = process.env.PATH ?? ''): Promise<Deployment> {

@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -72,7 +72,25 @@ async function run(args: string[]): Promise<string> {
   return stdout.trim()
 }
 
+async function runWithInput(args: string[], input: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = execFile(cli, args, { env: { ...process.env, GITCODE_API_BASE: base, GITCODE_CONFIG: join(directory, 'credentials.json') } },
+      (error, stdout) => { if (error) reject(error); else resolve(stdout.trim()) })
+    child.stdin!.end(input)
+  })
+}
+
 describe('GitCode gh compatibility', () => {
+  it('verifies a token through /user, saves its API-reported login, and preserves old credentials on failure', async () => {
+    const credentials = join(directory, 'credentials.json')
+    writeFileSync(credentials, JSON.stringify({ token: 'old-token', login: 'old-account' }), { mode: 0o600 })
+    expect(JSON.parse(await runWithInput(['auth', 'login', '--token-stdin', '--format', 'json'], 'test-token'))).toEqual({ login: 'agent-bot' })
+    expect(JSON.parse(readFileSync(credentials, 'utf8'))).toEqual({ token: 'test-token', login: 'agent-bot' })
+    expect(statSync(credentials).mode & 0o077).toBe(0)
+    await expect(runWithInput(['auth', 'login', '--token-stdin'], 'bad-token')).rejects.toThrow('bad token')
+    expect(JSON.parse(readFileSync(credentials, 'utf8'))).toEqual({ token: 'test-token', login: 'agent-bot' })
+  })
+
   it('normalizes string identifiers and reads raw repository files through JSON responses', async () => {
     expect(await run(['api', 'user', '--jq', '.login'])).toBe('agent-bot')
     expect(await run(['api', 'repos/acme/widgets/issues/1', '--jq', '.number'])).toBe('1')

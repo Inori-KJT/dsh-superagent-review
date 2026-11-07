@@ -129,8 +129,9 @@ it('removes every spelling of a directory from PATH and keeps the other entries'
 
 /** Minimal SubprocessRuntime backed by child_process.spawn with an isolated global git config. */
 const subprocess = (config: string): SubprocessRuntime => ({
-  spawn: ({ argv, cwd }: { argv: readonly string[]; cwd: string }) => {
+  spawn: ({ argv, cwd, stdio }: { argv: readonly string[]; cwd: string; stdio?: { stdin?: { data?: string } } }) => {
     const child = spawn(argv[0]!, argv.slice(1), { cwd, env: gitEnv({ GIT_CONFIG_GLOBAL: config, GIT_CONFIG_NOSYSTEM: '1' }) })
+    if (stdio?.stdin?.data !== undefined) child.stdin.end(stdio.stdin.data)
     const output = { stdout: '', stderr: '' }
     child.stdout.on('data', chunk => { output.stdout += String(chunk) })
     child.stderr.on('data', chunk => { output.stderr += String(chunk) })
@@ -167,6 +168,10 @@ describe('ticket directory check', () => {
     const error = await runAsWorker(subprocess(join(dir, 'global')), failing, dir, signal).catch((e: unknown) => e)
     expect(error).toBeInstanceOf(CliError)
     expect(error).toMatchObject({ message: 'nope', exitCode: 3 })
+  })
+  it('passes a secret on standard input instead of command arguments', async () => {
+    await expect(runAsWorker(subprocess(join(dir, 'global')), ['cat'], dir, signal, undefined, 'secret-token'))
+      .resolves.toBe('secret-token')
   })
 })
 

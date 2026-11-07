@@ -308,6 +308,12 @@ const ROUTES: { [K in keyof Api]: Route<K> } = {
     const added = Object.values(server.joining ?? {}); server.joined = { ...server.joined, ...server.joining }; server.joining = undefined
     return { added }
   } },
+  'POST sources/:id/gitcode-login': { body: true, answer: ({ body }) => {
+    if (body.token === 'bad-token') return refuse(400, 'gh: bad token (HTTP 401)')
+    const accounts = { ...server.setup.accounts!, agent: 'agent-bot' }
+    server.setup = { ...server.setup, accounts }
+    return { login: accounts.agent, restarting: true as const }
+  } },
   'GET threads': { query: ['filter', 'offset', 'limit'], answer: () => page(server.threads) },
   'GET threads/:key': { query: ['limit', 'before', 'around'], answer: ({ params, query }) => {
     const found = server.threadPages(params.key, query)

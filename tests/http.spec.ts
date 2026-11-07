@@ -121,3 +121,16 @@ it('passes a GitCode token only to the repository Source login and validates the
   expect((await call('POST', 'sources/github/gitcode-login', { cli: '/opt/gitcode-gh', token: 'x', extra: true })).status).toBe(400)
   expect(logins).toHaveLength(1)
 })
+
+it('lists every worktable pipeline through the pipeline client', async () => {
+  const pipelines = [
+    { id: 'pl-deploy', name: '部署验证', stageCount: 3 },
+    { id: 'pl-regression', name: '回归验证', stageCount: 2 },
+  ]
+  const call = serve({ pipeline: { list: async () => pipelines } })
+  const listed = await call('GET', 'pipelines')
+  expect(listed.status).toBe(200)
+  expect(listed.body).toEqual(pipelines)
+  expect(await call('GET', 'pipelines', undefined, { 'x-orchestrator-request': undefined })).toEqual({ status: 403,
+    body: { error: 'Same-origin management request required' } })
+})

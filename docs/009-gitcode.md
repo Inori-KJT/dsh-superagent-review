@@ -4,15 +4,17 @@ The repository Source can use either GitHub or GitCode. Select **GitCode** in **
 
 ## Credentials
 
-`gitcode-gh` reads a JSON credential file from `~/.config/gitcode/credentials.json`. Create it without putting the token in shell history, the repository, or Superagent settings:
+`gitcode-gh` reads a JSON credential file from `~/.config/gitcode/credentials.json`. In **Settings → Sources**, select **GitCode**, set the CLI, paste a token into **GitCode token**, and choose **Sign in with token**. The CLI calls `/user` to verify the token and identify the account before saving the credentials, then dsh-superagent restarts and checks repository access. The token is sent only in the same-origin management request and on the CLI's standard input; it is not stored in Source settings, drafts, or history, and the panel clears it after the attempt.
+
+To sign in from a terminal instead, without putting the token in shell history, the repository, or Superagent settings:
 
 ```sh
 read -rs GITCODE_TOKEN; echo
-scripts/gitcode-gh auth login --token-stdin --login <gitcode-login> <<< "$GITCODE_TOKEN"
+scripts/gitcode-gh auth login --token-stdin <<< "$GITCODE_TOKEN"
 unset GITCODE_TOKEN
 ```
 
-The command creates the file with mode `0600` and refuses a file readable by group or others. Set `GITCODE_CONFIG` to use a different absolute path. The token needs permission to read the repository, read and write Issues and pull requests, and push branches. Setup checks the account through `/user` and requires collaborator access level 40 or higher, or an equivalent write/admin permission. The worker's git credential helper uses the same file; HTTPS remotes and `git@gitcode.com:` or `ssh://git@gitcode.com/` URLs are rewritten to `https://gitcode.com/`.
+The command creates the file with mode `0600` and refuses a file readable by group or others. Without `--login`, it obtains the account from `/user` before replacing existing credentials; `--login <gitcode-login>` remains available for an explicitly named account. Set `GITCODE_CONFIG` to use a different absolute path. The token needs permission to read the repository, read and write Issues and pull requests, and push branches. Setup checks the account through `/user` and requires collaborator access level 40 or higher, or an equivalent write/admin permission. The worker's git credential helper uses the same file; HTTPS remotes and `git@gitcode.com:` or `ssh://git@gitcode.com/` URLs are rewritten to `https://gitcode.com/`.
 
 Do not store the token in the Source's `cli` field. That field contains only the executable name or absolute path.
 

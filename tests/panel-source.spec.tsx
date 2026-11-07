@@ -108,6 +108,32 @@ it('names the repository Source GitCode everywhere and hides GitHub-only CI sett
   expect(github.textContent).not.toContain('默认分支的 CI接收')
   await click('GitHub')
   expect(github.textContent).toContain('接收默认分支的 CI')
+  expect(github.querySelector('input[type="password"]')).toBeNull()
+})
+
+it('logs into GitCode with a token without storing it in the Source draft', async () => {
+  server.settings.sources.github = { ...server.settings.sources.github!, config: { ...server.settings.sources.github!.config,
+    platform: 'gitcode', cli: '/opt/gitcode-gh' } }
+  await mount()
+  await click(tab(zh['tab.settings']))
+  const github = all('.dt-card')[1]!
+  const token = field<HTMLInputElement>('GitCode 令牌')
+  expect(token.type).toBe('password')
+  await type(token, 'secret-token')
+  await click(zh.gitcodeLogin)
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain(zh.gitcodeLoginInterrupts.replace('{count}', '2'))
+  expect(server.requests.some(request => request.path === 'sources/github/gitcode-login')).toBe(false)
+  await click(zh.confirm)
+  expect(server.requests.find(request => request.path === 'sources/github/gitcode-login')).toMatchObject({ method: 'POST',
+    body: { cli: '/opt/gitcode-gh', token: 'secret-token' } })
+  expect(token.value).toBe('')
+  expect(text()).toContain('已登录 GitCode 账号 @agent-bot')
+  expect(sessionStorage.getItem('dsh-superagent/draft/master/source:github') ?? '').not.toContain('secret-token')
+  await type(token, 'bad-token')
+  await click(zh.gitcodeLogin)
+  await click(zh.confirm)
+  expect(text()).toContain('gh: bad token (HTTP 401)')
+  expect(token.value).toBe('')
 })
 
 it('shows the account each CLI signs in as, and keeps a saved CLI on screen while dsh-superagent restarts', async () => {

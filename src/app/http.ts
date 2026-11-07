@@ -50,6 +50,7 @@ export interface HttpHost {
   configured(): boolean
   links(): LinkTarget
   ticketEnvironment(ticket: Ticket): Variable[]
+  loginGitCode(cli: string, token: string): Promise<{ login: string; restarting: true }>
   checkSetup(): void
   requestPass(): void
   models(): Promise<ModelCatalog>
@@ -167,6 +168,11 @@ function routes(runtime: HttpHost): Routes {
     'GET sources': () => sourcesStatus(views(runtime), runtime.health, setupState(runtime)),
     'GET settings': () => settingsView(store, runtime.sources, runtime.health, setupState(runtime), runtime.machine.stateDir),
     'POST sources/:id/labels': ({ params }) => runtime.settings.refreshLabels(params.id),
+    'POST sources/:id/gitcode-login': async ({ params, body }) => {
+      if (params.id !== 'github') throw new RouteError(404, 'Source not found')
+      const request = z.object({ cli: z.string().trim().min(1).max(4096), token: z.string().trim().min(1).max(8192) }).strict().parse(await body())
+      return runtime.loginGitCode(request.cli, request.token)
+    },
     'GET threads': ({ query }) => {
       const { filter, offset, limit } = ThreadsQuery.parse(query)
       return threadList(views(runtime), filter, offset, limit)

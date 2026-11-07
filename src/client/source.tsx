@@ -2,14 +2,42 @@
 import { useEffect, useState } from 'react'
 import type { FieldSpec } from '../sources/kind.ts'
 import { usePoll, type DroppedReply, type SourceStatusRow, type SourceView } from './api.ts'
-import { DisclosureRow, Dot, Icon, InfoTip, Switch, Tag } from './controls.tsx'
+import { Button, DisclosureRow, Dot, Icon, InfoTip, Input, Switch, Tag } from './controls.tsx'
 import { SaveBar } from './draft.tsx'
 import { sourceMark } from './marks.ts'
-import { usePanel, usePanelData } from './provider.tsx'
+import { useAction, usePanel, usePanelData } from './provider.tsx'
 import { setupPage, settingsRoute, type Route } from './route.ts'
-import { ConfigHistory, Fields, SourceField, useBlockDraft, useSettings } from './settings-kit.tsx'
+import { ConfigHistory, Field, Fields, SourceField, useBlockDraft, useSettings } from './settings-kit.tsx'
 import { actorName, healthText, localized, readableMarkers, reasonLabel, valueLabel, when } from './text.ts'
-import { CheckSetupButton, Hint, LabelValue, LoadState, SetupMessage, StatusHead, When } from './widgets.tsx'
+import { CheckSetupButton, ConfirmButton, Hint, LabelValue, LoadState, SetupMessage, StatusHead, When } from './widgets.tsx'
+
+function GitCodeTokenLogin({ cli }: { cli: string }) {
+  const { t, call, notify, restart } = usePanel()
+  const { running } = usePanelData()
+  const [token, setToken] = useState('')
+  const action = useAction(async () => {
+    try {
+      const result = await call('POST sources/:id/gitcode-login', { id: 'github', body: { cli, token } })
+      notify(t('gitcodeLoggedIn', { login: result.login }))
+      restart()
+    } finally { setToken('') }
+  })
+  const ready = !!cli.trim() && !!token.trim()
+  return <div className="dt-field">
+    <Field label={t('gitcodeToken')} hint={t('gitcodeTokenHint')}>
+      <Input type="password" value={token} required autoComplete="new-password" spellCheck={false}
+        placeholder={t('gitcodeTokenPlaceholder')} onChange={event => setToken(event.target.value)} />
+    </Field>
+    <div className="dt-row-buttons">
+      {running > 0 && ready
+        ? <ConfirmButton variant="outline" icon="shield" label={t('gitcodeLogin')} title={t('gitcodeLogin')}
+          message={t('gitcodeLoginInterrupts', { count: running })} onConfirm={action.run} />
+        : <Button variant="outline" size="sm" icon={<Icon name="shield" size={14} />} disabled={!ready || action.busy}
+          aria-busy={action.busy} onClick={() => { void action.run() }}>{t('gitcodeLogin')}</Button>}
+      <Hint>{t('gitcodeLoginHint')}</Hint>
+    </div>
+  </div>
+}
 
 function SourceCard({ source }: { source: SourceView }) {
   const { t, call } = usePanel()
@@ -49,6 +77,8 @@ function SourceCard({ source }: { source: SourceView }) {
       </div>}
       {!source.installed && <Hint>{t('sourceNotInstalledHint')}</Hint>}
       {source.installed && fields.filter(spec => !spec.advanced).map(field)}
+      {source.installed && source.id === 'github' && value.config.platform === 'gitcode'
+        && <GitCodeTokenLogin cli={String(value.config.cli ?? '')} />}
       {source.installed && advanced.length > 0 && <DisclosureRow icon={<Icon name="settings" />} title={t('advanced')} open={advancedOpen}
         onToggle={() => setAdvancedOpen(!advancedOpen)}>
         <div className="dt-disclosure-body">{advanced.map(field)}</div>

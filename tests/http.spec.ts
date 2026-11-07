@@ -103,3 +103,21 @@ it('answers a prompt save that lost a race with 409, and a settings body over 12
     body: { error: `Request exceeds ${128 * 1024} bytes` } })
   expect(saves).toEqual([])
 })
+
+it('passes a GitCode token only to the repository Source login and validates the request', async () => {
+  const logins: unknown[] = []
+  const call = serve({
+    loginGitCode: async (...args: unknown[]) => {
+      logins.push(args)
+      return { login: 'agent-bot', restarting: true }
+    },
+  })
+  expect(await call('POST', 'sources/github/gitcode-login', { cli: '/opt/gitcode-gh', token: 'secret-token' }))
+    .toEqual({ status: 200, body: { login: 'agent-bot', restarting: true } })
+  expect(logins).toEqual([['/opt/gitcode-gh', 'secret-token']])
+  expect(await call('POST', 'sources/feishu/gitcode-login', { cli: '/opt/gitcode-gh', token: 'secret-token' }))
+    .toEqual({ status: 404, body: { error: 'Source not found' } })
+  expect((await call('POST', 'sources/github/gitcode-login', { cli: '/opt/gitcode-gh', token: '' })).status).toBe(400)
+  expect((await call('POST', 'sources/github/gitcode-login', { cli: '/opt/gitcode-gh', token: 'x', extra: true })).status).toBe(400)
+  expect(logins).toHaveLength(1)
+})

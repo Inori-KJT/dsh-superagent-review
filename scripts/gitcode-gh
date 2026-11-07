@@ -253,24 +253,32 @@ def api(args):
 def auth(args):
     if args[:1] == ['login']:
         if '--token-stdin' not in args:
-            raise Failure(1, 'Use auth login --token-stdin --login <login>')
+            raise Failure(1, 'Use auth login --token-stdin [--login <login>] [--format json]')
         login = args[args.index('--login') + 1] if '--login' in args else ''
         token = sys.stdin.read().strip()
-        if not token or not login:
-            raise Failure(1, 'Both a token on stdin and --login are required')
+        if not token:
+            raise Failure(1, 'A token on stdin is required')
+        if not login:
+            body, _, _ = request('user', token)
+            login = normalize(json.loads(body)).get('login', '')
+            if not login:
+                raise Failure(1, 'GitCode /user did not return an account login')
         CONFIG.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         descriptor = os.open(CONFIG, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(descriptor, 'w', encoding='utf-8') as stream:
             json.dump({'token': token, 'login': login}, stream)
             stream.write('\n')
         os.chmod(CONFIG, 0o600)
-        print(f'Logged in to GitCode as {login}')
+        if option(args, '--format') == 'json':
+            print(json.dumps({'login': login}, ensure_ascii=False))
+        else:
+            print(f'Logged in to GitCode as {login}')
         return
     if args[:1] == ['git-credential']:
         value = credentials()
         print(f'username={value["login"]}\npassword={value["token"]}')
         return
-    raise Failure(1, 'Supported auth commands: login --token-stdin --login <login>; git-credential')
+    raise Failure(1, 'Supported auth commands: login --token-stdin [--login <login>] [--format json]; git-credential')
 
 
 def option(args, name, default=''):

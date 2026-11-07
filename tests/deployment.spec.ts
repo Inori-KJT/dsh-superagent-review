@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Config, executable, machineOf, resolveDeployment, resolveFeishuBot, type Machine, type Probe } from '../src/deployment.ts'
+import { Config, executable, loginGitCode, machineOf, resolveDeployment, resolveFeishuBot, type Machine, type Probe } from '../src/deployment.ts'
 import { gitEnv } from './fixtures/git.ts'
 
 const exec = promisify(execFile)
@@ -77,6 +77,21 @@ describe('setup', () => {
     const deployment = await resolveDeployment(machine(), { platform: 'gitcode', repository: 'acme/widgets', cli }, gitcodeProbe, path)
     expect(deployment).toMatchObject({ repository: 'acme/widgets',
       github: { platform: 'gitcode', login: 'agent_bot', noreply: 'agent@noreply.gitcode.com' } })
+  })
+  it('logs into GitCode with the token on stdin and returns the account reported by the CLI', async () => {
+    const cli = join(dir, 'bin', 'gitcode-gh')
+    writeFileSync(cli, '#!/bin/sh\n', { mode: 0o755 })
+    const calls: { argv: string[]; input?: string }[] = []
+    const loginProbe: Probe = async (argv, input) => {
+      calls.push({ argv, ...input === undefined ? {} : { input } })
+      return input === 'secret-token' ? '{"login":"agent-bot"}' : (() => { throw new Error('bad token') })()
+    }
+    await expect(loginGitCode(machine(), 'gitcode-gh', 'secret-token', loginProbe, path))
+      .resolves.toEqual({ login: 'agent-bot', restarting: true })
+    expect(calls).toEqual([{ argv: [cli, 'auth', 'login', '--token-stdin', '--format', 'json'], input: 'secret-token' }])
+    await expect(loginGitCode(machine(), 'gitcode-gh', 'bad-token', loginProbe, path)).rejects.toEqual(setupError('github', 'agentCliSignedOut', { output: 'bad token' }))
+    await expect(loginGitCode(machine(), '', 'secret-token', loginProbe, path)).rejects.toEqual(setupError('github', 'agentCliUnset', {}))
+    expect(calls).toHaveLength(2)
   })
   it('names what setup needs and where it is set', async () => {
     const needs = (place: string, code: string, values: Record<string, unknown>, github: unknown) =>

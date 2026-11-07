@@ -5,6 +5,7 @@ import { LIMITS } from '../limits.ts'
 import { usePoll, type SettingsView, type SourceView, type StateView } from './api.ts'
 import { DisclosureRow, Icon, InfoTip, Input, Pill, Switch } from './controls.tsx'
 import { SaveBar } from './draft.tsx'
+import { PipelineDefaultField } from './pipeline-field.tsx'
 import { usePanel } from './provider.tsx'
 import { TicketLine } from './rows.tsx'
 import { ConfigHistory, Field, Fields, ModelField, numberOf, useBlockDraft, useSettings } from './settings-kit.tsx'
@@ -136,10 +137,8 @@ export function ExecutionSettings() {
             <Switch checked={pipelineValue.verification} label={t('pipelineVerifyEnabled')}
               onChange={checked => editPipeline({ verification: checked })} />
           </Field>
-          {pipelineValue.verification && <Field label={t('pipelineDefault')} hint={t('pipelineDefaultHint')}>
-            <Input className="dt-mono" value={pipelineValue.defaultPipeline} placeholder={t('pipelineDefaultEmpty')} spellCheck={false}
-              onChange={event => editPipeline({ defaultPipeline: event.target.value })} />
-          </Field>}
+          {pipelineValue.verification && <PipelineDefaultField value={pipelineValue.defaultPipeline}
+            onChange={defaultPipeline => editPipeline({ defaultPipeline })} />}
           <Field label={t('pipelineBaseUrl')} hint={t('pipelineBaseUrlHint')}>
             <Input className="dt-mono" value={pipelineValue.baseUrl} placeholder="http://127.0.0.1:3051" spellCheck={false}
               onChange={event => editPipeline({ baseUrl: event.target.value })} />

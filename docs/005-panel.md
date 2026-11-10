@@ -16,7 +16,7 @@ The tabs follow the workflow: **Overview**, **Source**, **Trigger**, **Eval**, *
 
 | Tab | Shows |
 | --- | --- |
-| Overview | Tickets needing action, system problems, activity counts for the last 24 hours, and Executor load. Each block links to its detailed page |
+| Overview | Tickets needing action, system problems, activity counts for the last 24 hours, Executor load, and the installed version. Each operational block links to its detailed page |
 | Source | Source state, setup problems and non-zero counts. Filtered Triggers and dropped messages cover the same 24-hour window as Overview |
 | Trigger | Threads filtered by Subscribed, Evaluating, New Triggers in 24 h, or All Threads. Each Thread shows its Triggers newest first, Decisions and Subscriptions |
 | Eval | Decisions with their reason and matched rules |
@@ -30,6 +30,10 @@ A dropped message links to its Ticket, or to its Thread when it has no Ticket. T
 A human follow-up still owned by an Executor is marked **Delivered to Ticket**, without an Eval. The Thread also shows hand-back reasons and context-only Subscriptions. **Evaluate again** can send that follow-up to Eval, or retry a Trigger with no effective judgement: one filtered by its Source, an unavailable Eval, or a delivered message with neither a non-stop Decision nor an Executor acknowledgement.
 
 Ticket details show the originating Trigger, Decision and reason, scope and Policy version. Assignments and secondary details are folded below the immediate actions. **Retry** is available for failed Input delivery or a Ticket waiting for a person after a blocked or failed Report. Ended Tickets show outcomes such as **Pull request merged** or **Stopped by a person**.
+
+### Version and updates
+
+Overview shows the installed dsh-superagent version. **Check now** reads the newest GitCode release through the management API; automatic checks use the configured interval. **Update settings** stores the private-repository token on the server and returns only its mask, selects the release repository and prerelease channel, and tests access before saving. Release notes appear when a newer version exists. **Update now** confirms the operation, downloads and verifies the package on the server, and asks DSH to install it. If the host cannot install packages, the page shows a local installation command instead of reporting success.
 
 ## Settings groups
 

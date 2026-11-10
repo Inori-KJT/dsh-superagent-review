@@ -27,6 +27,7 @@ import { settingsView } from './views/settings.ts'
 import { sourcesStatus, type SetupState } from './views/sources.ts'
 import { decisionList, search, threadDetail, threadList } from './views/threads.ts'
 import { executorLoad, ticketDetail, ticketList } from './views/tickets.ts'
+import { UpdateError, type PluginUpdater } from './updates.ts'
 
 export interface HttpHost {
   readonly store: Store
@@ -56,6 +57,7 @@ export interface HttpHost {
   models(): Promise<ModelCatalog>
   /** Lists every worktable pipeline selectable as the default verification pipeline. */
   pipeline: { list(): Promise<PipelineOption[]> }
+  readonly updates: PluginUpdater
 }
 /**
  * Represents a client-facing 400 or 404 error raised during management route parsing or lookup.
@@ -93,6 +95,8 @@ function failure(error: unknown): [number, Record<string, unknown>] {
     const issues = error.issues.map(issue => ({ path: issue.path.join('.'), message: issue.message }))
     return [400, { error: `Invalid settings: ${issues.map(issue => issue.path).join(', ')}`, issues }]
   }
+  if (error instanceof UpdateError) return [error.status, { error: error.message, update: { code: error.code,
+    ...error.tgzPath ? { tgzPath: error.tgzPath } : {} } }]
   if (error instanceof SetupError) return [400, { error: error.message, setup: error.problem }]
   if (error instanceof RouteError) return [error.status, { error: error.message }]
   if (error instanceof UserError) return [error.missing ? 404 : 400, { error: error.message, code: error.code, values: error.values }]
@@ -169,6 +173,12 @@ function routes(runtime: HttpHost): Routes {
     'GET search': ({ query }) => search(views(runtime), query.q ?? '', runtime.sourceLinks),
     'GET sources': () => sourcesStatus(views(runtime), runtime.health, setupState(runtime)),
     'GET settings': () => settingsView(store, runtime.sources, runtime.health, setupState(runtime), runtime.machine.stateDir),
+    'GET update': () => runtime.updates.view(),
+    'PUT update/settings': async ({ body }) => runtime.updates.save(await body()),
+    'DELETE update/settings': () => runtime.updates.clearToken(),
+    'POST update/test': async ({ body }) => runtime.updates.test(await body()),
+    'GET update/check': () => runtime.updates.check(),
+    'POST update/apply': async ({ body }) => runtime.updates.apply(await body()),
     'POST sources/:id/labels': ({ params }) => runtime.settings.refreshLabels(params.id),
     'POST sources/:id/gitcode-login': async ({ params, body }) => {
       if (params.id !== 'github') throw new RouteError(404, 'Source not found')

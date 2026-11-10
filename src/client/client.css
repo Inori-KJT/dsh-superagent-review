@@ -382,6 +382,13 @@ a.dt-btn, a.dt-btn:hover { text-decoration: none; }
 .dt-admission-scope small { display: block; font-size: 11px; color: var(--dsw-alias-label-caption); }
 .dt-admission-na { color: var(--dsw-alias-label-caption); }
 .dt-admission-cell { display: flex; align-items: center; gap: 4px; }
+.dt-version-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; min-width: 0; }
+.dt-version-number { font-size: 15px; line-height: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.dt-release-card { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: 12px; background: var(--dsw-alias-bg-layer-1, transparent); }
+.dt-release-card .dt-md { max-height: 240px; overflow: auto; }
+.dt-update-settings { display: flex; flex-direction: column; gap: 12px; padding: 12px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: 12px; }
+.dt-update-settings .dt-input { width: 100%; box-sizing: border-box; }
+.dt-update-command { display: block; margin-top: 8px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
 .dt-admission-cell .dt-select { flex: 1; min-width: 0; }
 .dt-admission-slot { display: inline-flex; flex: none; width: 16px; }
 .dt-info-warn { color: var(--dsw-alias-state-warn-primary); }

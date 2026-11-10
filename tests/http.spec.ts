@@ -134,3 +134,23 @@ it('lists every worktable pipeline through the pipeline client', async () => {
   expect(await call('GET', 'pipelines', undefined, { 'x-orchestrator-request': undefined })).toEqual({ status: 403,
     body: { error: 'Same-origin management request required' } })
 })
+
+it('routes update operations and preserves structured release failures for the panel', async () => {
+  const { UpdateError } = await import('../src/app/updates.ts')
+  const view = { currentVersion: '0.1.0', applying: false, settings: { tokenSet: false, tokenMasked: '',
+    repo: 'TokensService/dsh-superagent-prototype', checkIntervalHours: 24, includePrerelease: false } }
+  const call = serve({ updates: {
+    view: () => view,
+    save: (body: unknown) => ({ ...view, settings: { ...view.settings, ...(body as object) } }),
+    clearToken: () => view,
+    test: () => ({ ok: true, repo: view.settings.repo, fullName: view.settings.repo }),
+    check: () => { throw new UpdateError(403, 'bad-token') },
+    apply: () => { throw new UpdateError(501, 'install-unavailable', 'No plugin manager', '/tmp/dsh-superagent.tgz') },
+  } })
+  expect(await call('GET', 'update')).toMatchObject({ status: 200, body: view })
+  expect((await call('PUT', 'update/settings', { checkIntervalHours: 6 })).body).toMatchObject({ settings: { checkIntervalHours: 6 } })
+  expect(await call('POST', 'update/test', {})).toMatchObject({ status: 200, body: { ok: true } })
+  expect(await call('GET', 'update/check')).toEqual({ status: 403, body: { error: 'bad-token', update: { code: 'bad-token' } } })
+  expect(await call('POST', 'update/apply', { tag: 'v0.2.0' })).toEqual({ status: 501,
+    body: { error: 'No plugin manager', update: { code: 'install-unavailable', tgzPath: '/tmp/dsh-superagent.tgz' } } })
+})

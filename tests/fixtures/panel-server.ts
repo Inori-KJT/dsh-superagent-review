@@ -95,6 +95,10 @@ export interface PanelServer {
   person: TicketRow[]; search: Pick<ApiResponse<'GET search'>, 'items' | 'threads'>; history: HistoryView
   pipelines: ApiResponse<'GET pipelines'>
   pipelineError?: string
+  update: ApiResponse<'GET update'>
+  release: ApiResponse<'GET update/check'>
+  applyResult: ApiResponse<'POST update/apply'>
+  updateError?: { status: 403 | 404 | 409 | 500; code: string; operation: 'check' | 'test' | 'apply'; tgzPath?: string }
   requests: { path: string; method: string; body?: unknown }[]
   /** Requests with undeclared query params or invalid body presence; asserted empty after each test. */
   misuse: string[]
@@ -273,6 +277,11 @@ function initial(): PanelServer {
       { id: 'pl-regression', name: '回归验证', stageCount: 2 },
       { id: 'pl-smoke', name: 'Smoke Pipeline', stageCount: 1 },
     ],
+    update: { currentVersion: '0.1.0', applying: false, settings: { tokenSet: true, tokenMasked: '••••3456',
+      repo: 'TokensService/dsh-superagent-prototype', checkIntervalHours: 24, includePrerelease: false } },
+    release: { currentVersion: '0.1.0', latestVersion: '0.1.0', tag: 'v0.1.0', notes: '', url: '', updateAvailable: false,
+      assetAvailable: true },
+    applyResult: { ok: true, application: 'restart-required', tag: 'v0.2.0', version: '0.2.0', tgzPath: '/tmp/dsh-superagent-0.2.0.tgz' },
     history: { current: 3, policyVersion: 'abcdef1234567890', items: [
       { revision: 4, savedAt: '2026-09-23T00:00:00Z', source: 'panel', policyVersion: '9876543210fedcba', policyChanged: true, notified: [],
         block: 'source:feishu',
@@ -286,7 +295,7 @@ function initial(): PanelServer {
 }
 
 /** A refusal response carrying the host's HTTP status code and JSON error body. Returned by route handlers when a request is rejected. */
-class Refusal { constructor(readonly status: 400 | 404 | 409 | 500, readonly body: Record<string, unknown>) {} }
+class Refusal { constructor(readonly status: 400 | 403 | 404 | 409 | 500, readonly body: Record<string, unknown>) {} }
 const refuse = (status: Refusal['status'], error: string, more: Record<string, unknown> = {}) => new Refusal(status, { error, ...more })
 type Query<K extends keyof Api> = Api[K] extends { query?: infer Q } ? keyof NonNullable<Q> & string : never
 type Body<K extends keyof Api> = Api[K] extends { body: infer B } ? B : undefined
@@ -298,6 +307,11 @@ const page = <T>(items: T[]) => ({ items, total: items.length, next_offset: null
 const ticketOf = (id: string) =>
   [...server.tickets.open, ...server.person, ...server.tickets.ended].find(ticket => ticket.id === id) ?? server.ticketDetails[id]
 const SourceSave = z.object({ enabled: z.boolean(), config: z.unknown() })
+const UpdateSave = z.object({ token: z.string().optional(), repo: z.string(), checkIntervalHours: z.number(),
+  includePrerelease: z.boolean() })
+const updateRefusal = (operation: 'check' | 'test' | 'apply') => server.updateError?.operation === operation
+  ? refuse(server.updateError.status, server.updateError.code, { update: { code: server.updateError.code,
+    ...server.updateError.tgzPath ? { tgzPath: server.updateError.tgzPath } : {} } }) : undefined
 
 const ROUTES: { [K in keyof Api]: Route<K> } = {
   'GET state': { answer: stateView },
@@ -309,6 +323,22 @@ const ROUTES: { [K in keyof Api]: Route<K> } = {
   } },
   'GET sources': { answer: sourceStatuses },
   'GET settings': { answer: settingsView },
+  'GET update': { answer: () => server.update },
+  'PUT update/settings': { body: true, answer: ({ body }) => {
+    const patch = UpdateSave.parse(body)
+    server.update = { ...server.update, settings: { ...server.update.settings, ...patch,
+      ...patch.token ? { tokenSet: true, tokenMasked: '••••3456' } : {} } }
+    delete server.updateError
+    return server.update
+  } },
+  'DELETE update/settings': { answer: () => {
+    server.update = { ...server.update, settings: { ...server.update.settings, tokenSet: false, tokenMasked: '' } }
+    return server.update
+  } },
+  'POST update/test': { body: true, answer: () => updateRefusal('test') ?? { ok: true,
+    repo: server.update.settings.repo, fullName: server.update.settings.repo } },
+  'GET update/check': { answer: () => updateRefusal('check') ?? server.release },
+  'POST update/apply': { body: true, answer: () => updateRefusal('apply') ?? server.applyResult },
   'POST sources/:id/labels': { answer: () => {
     // Label refresh failures come from the bot CLI and are returned verbatim.
     if (server.joinError) return refuse(500, server.joinError)

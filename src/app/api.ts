@@ -8,6 +8,14 @@ import type { SettingsView } from './views/settings.ts'
 import type { SourceStatusView } from './views/sources.ts'
 import type { DecisionListView, SearchView, ThreadDetailView, ThreadListView } from './views/threads.ts'
 import type { TicketListView } from './views/tickets.ts'
+import type { PluginUpdater } from './updates.ts'
+
+type UpdateView = Awaited<ReturnType<PluginUpdater['view']>>
+type ReleaseCheck = Awaited<ReturnType<PluginUpdater['check']>>
+type UpdateResult = Awaited<ReturnType<PluginUpdater['apply']>>
+type UpdateSettingsInput = Parameters<PluginUpdater['save']>[0]
+type UpdateTokenInput = Parameters<PluginUpdater['test']>[0]
+type UpdateApplyInput = Parameters<PluginUpdater['apply']>[0]
 
 export const TICKET_FILTERS = ['open', 'person', 'working', 'idle', 'ended'] as const
 export const THREAD_FILTERS = ['subscribed', 'evaluating', 'recent', 'all'] as const
@@ -25,6 +33,12 @@ export interface Api {
   'GET search': { query: { q: string }; response: SearchView }
   'GET sources': { response: SourceStatusView[] }
   'GET settings': { response: SettingsView }
+  'GET update': { response: UpdateView }
+  'PUT update/settings': { body: UpdateSettingsInput; response: UpdateView }
+  'DELETE update/settings': { response: UpdateView }
+  'POST update/test': { body: UpdateTokenInput; response: { ok: true; repo: string; fullName: string } }
+  'GET update/check': { response: ReleaseCheck }
+  'POST update/apply': { body: UpdateApplyInput; response: UpdateResult }
   'POST sources/:id/labels': { response: { added: string[] } }
   'POST sources/:id/gitcode-login': { body: { cli: string; token: string }; response: { login: string; restarting: true } }
   'GET threads': { query?: Paged & { filter?: ThreadFilter }; response: ThreadListView }

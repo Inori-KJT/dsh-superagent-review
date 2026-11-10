@@ -50,6 +50,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "check": "pnpm typecheck && pnpm test && pnpm build",
+    "bump": "node scripts/bump-version.mjs",
     "publish:npmmirror": "node scripts/publish-npmmirror.mjs"
   },
   "engines": {

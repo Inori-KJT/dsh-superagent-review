@@ -19,7 +19,7 @@ const SettingsInput = z.object({
   checkIntervalHours: z.number().int().min(1).max(168).optional(),
   includePrerelease: z.boolean().optional(),
 }).strict().refine(value => Object.keys(value).length > 0, 'No update settings supplied')
-const TagInput = z.object({ tag: z.string().trim().regex(/^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/) }).strict()
+const TagInput = z.object({ tag: z.string().trim().regex(/^v?\d+\.\d+\.\d+(?:[-.]?[0-9A-Za-z.-]+)?$/) }).strict()
 const TokenInput = z.object({ token: z.string().trim().max(256).optional() }).strict()
 
 export interface UpdateSettings {
@@ -95,14 +95,19 @@ function parseRelease(value: unknown): Release {
   }
 }
 function assetFor(release: Release, version: string): ReleaseAsset | undefined {
-  for (const name of [`${PACKAGE_NAME}-${version}.tgz`, `${PACKAGE_NAME}.tgz`]) {
+  // Tags may carry rcN/.postN/.devN suffixes while the packed asset keeps the bare version (build.sh bumps only X.Y.Z).
+  const core = versionCore(version)
+  for (const name of [`${PACKAGE_NAME}-${version}.tgz`, core ? `${PACKAGE_NAME}-${core}.tgz` : '', `${PACKAGE_NAME}.tgz`]) {
     const found = release.assets.find(asset => asset.name === name)
     if (found) return found
   }
   return undefined
 }
+function versionCore(value: string): string | undefined {
+  return /(\d+\.\d+\.\d+)/.exec(value)?.[1]
+}
 function versionParts(value: string): { numbers: number[]; prerelease: (string | number)[] } | undefined {
-  const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(value)
+  const match = /^v?(\d+)\.(\d+)\.(\d+)(?:[-.]?([0-9A-Za-z.-]+))?$/.exec(value)
   if (!match) return undefined
   return {
     numbers: [Number(match[1]), Number(match[2]), Number(match[3])],
@@ -126,6 +131,18 @@ export function compareVersions(left: string, right: string): number {
     return x > y ? 1 : -1
   }
   return 0
+}
+/** Picks the newest release by semantic version; GitCode lists releases oldest-first, so array order is never trusted. */
+function latestRelease(items: unknown[]): Release | undefined {
+  let best: { release: Release; created: number } | undefined
+  for (const item of items) {
+    const release = parseRelease(item)
+    if (!release.tag) continue
+    const created = Date.parse(String(record(item).created_at ?? '')) || 0
+    const order = best ? compareVersions(release.tag, best.release.tag) : 1
+    if (order > 0 || (best && order === 0 && created > best.created)) best = { release, created }
+  }
+  return best?.release
 }
 
 /** Owns release credentials, downloads and the one-at-a-time installation lifecycle. */
@@ -210,12 +227,13 @@ export class PluginUpdater {
     if (!settings.token) throw new UpdateError(403, 'missing-token')
     try {
       const path = tag ? `/repos/${settings.repo}/releases/tags/${encodeURIComponent(tag)}`
-        : `/repos/${settings.repo}/releases?per_page=${settings.includePrerelease ? 1 : 100}`
+        : `/repos/${settings.repo}/releases?per_page=100`
       const answer = await this.request(path, settings.token)
-      const listed = !tag && Array.isArray(answer) ? answer.filter(item => settings.includePrerelease
-        || (record(item).prerelease !== true && record(item).draft !== true)) : []
-      const release = parseRelease(!tag ? listed[0] : answer)
-      if (!release.tag) throw new UpdateError(404, 'no-release')
+      // The list endpoint returns releases oldest-first, so the newest is selected by version, not by position.
+      const release = tag ? parseRelease(answer)
+        : latestRelease(Array.isArray(answer) ? answer.filter(item => settings.includePrerelease
+          || (record(item).prerelease !== true && record(item).draft !== true)) : [])
+      if (!release?.tag) throw new UpdateError(404, 'no-release')
       return release
     } catch (error) {
       if (error instanceof UpdateError && error.code === 'not-found') throw new UpdateError(404, tag ? 'release-not-found' : 'no-release')
@@ -363,7 +381,9 @@ export class PluginUpdater {
       }
       if (windowsBackup) {
         const installed = record(JSON.parse(await readFile(join(this.options.profileDirectory, 'node_modules', PACKAGE_NAME, 'package.json'), 'utf8')))
-        if (installed.version !== version) throw new UpdateError(500, 'install-failed', `Installed version ${String(installed.version)} does not match ${version}`)
+        if (installed.version !== version && installed.version !== versionCore(version)) {
+          throw new UpdateError(500, 'install-failed', `Installed version ${String(installed.version)} does not match ${version}`)
+        }
       }
       const finalApplication = windowsBackup ? 'restart-required' : application
       windowsBackup = undefined

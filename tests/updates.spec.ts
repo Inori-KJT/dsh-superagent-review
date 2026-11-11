@@ -71,19 +71,50 @@ describe('update settings and release checks', () => {
     const paths: string[] = []
     const instance = updater({ fetchImpl: vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input); paths.push(url)
-      if (url.endsWith('/releases?per_page=100')) return json([{ ...release('0.2.0-beta.2'), prerelease: true },
-        { ...release('0.1.0'), prerelease: false }])
-      return json([{ ...release('0.2.0-beta.2'), prerelease: true }])
+      return json([{ ...release('0.1.0'), created_at: '2026-11-10T23:52:41+08:00' },
+        { ...release('0.2.0-beta.2'), prerelease: true, created_at: '2026-11-11T10:00:00+08:00' }])
     }) as typeof fetch })
     await saveToken(instance)
     expect(await instance.check()).toMatchObject({ latestVersion: '0.1.0', updateAvailable: false, assetAvailable: true })
     await instance.save({ includePrerelease: true })
     expect(await instance.check()).toMatchObject({ latestVersion: '0.2.0-beta.2', updateAvailable: true })
-    expect(paths.some(path => path.endsWith('/releases?per_page=100'))).toBe(true)
-    expect(paths.some(path => path.endsWith('/releases?per_page=1'))).toBe(true)
+    expect(paths.every(path => path.endsWith('/releases?per_page=100'))).toBe(true)
     expect(compareVersions('0.2.0-beta.2', '0.2.0-beta.11')).toBe(-1)
     expect(compareVersions('0.2.0', '0.2.0-rc.1')).toBe(1)
     expect(compareVersions('0.2.0-alpha.1', '0.2.0-beta.1')).toBe(-1)
+  })
+
+  it('picks the newest release regardless of GitCode list order and creation dates', async () => {
+    const lists: [unknown[], string][] = [
+      [[release('0.1.0'), release('0.1.2'), release('0.1.1')], '0.1.2'],
+      [[release('0.1.1'), release('0.1.2'), release('0.1.0')], '0.1.2'],
+      // A re-created older release must not outrank a higher version released earlier.
+      [[{ ...release('0.1.0'), created_at: '2026-11-11T00:00:00Z' }, { ...release('0.1.1'), created_at: '2026-11-10T00:00:00Z' }], '0.1.1'],
+    ]
+    for (const [list, latest] of lists) {
+      const instance = updater({ fetchImpl: vi.fn(async () => json(list)) as typeof fetch })
+      await saveToken(instance)
+      expect(await instance.check()).toMatchObject({ latestVersion: latest, updateAvailable: true, assetAvailable: true })
+    }
+  })
+
+  it('recognizes rcN-style tags, matches their bare-version assets, and applies them', async () => {
+    const bareAsset = { name: 'dsh-superagent-0.1.2.tgz', browser_download_url: 'https://gitcode.test/download',
+      size: BYTES.length, digest: digest(BYTES) }
+    const suffixed = { ...release('0.1.2rc1'), assets: [bareAsset] }
+    const instance = updater({ fetchImpl: vi.fn(async () => json([release('0.1.1'), suffixed])) as typeof fetch })
+    await saveToken(instance)
+    expect(await instance.check()).toMatchObject({ latestVersion: '0.1.2rc1', updateAvailable: true, assetAvailable: true })
+    expect(compareVersions('0.1.2rc1', '0.1.1')).toBe(1)
+    expect(compareVersions('0.1.2rc1', '0.1.2')).toBe(-1)
+    expect(compareVersions('0.1.2.dev1', '0.1.2')).toBe(-1)
+
+    const installBundle = vi.fn(async () => ({ application: 'applied' }))
+    const applies = updater({ fetchImpl: vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/releases/tags/v0.1.2rc1')
+      ? json(suffixed) : new Response(BYTES)) as typeof fetch, installBundle })
+    await saveToken(applies)
+    await expect(applies.apply({ tag: 'v0.1.2rc1' })).resolves.toMatchObject({ ok: true, application: 'applied', version: '0.1.2rc1' })
+    expect(installBundle).toHaveBeenCalledOnce()
   })
 
   it('reports an empty release list and a release without an installable asset honestly', async () => {

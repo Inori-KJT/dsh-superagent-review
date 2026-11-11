@@ -1,22 +1,22 @@
-For an authorized small change local to a function or module, the worker carries the PR through implementation, relevant checks, review and CI to completion.
-A few hundred production lines internal to one module is a good example, not a fixed LOC allowance.
-Locating a visual element or changing few CSS lines proves neither settled design direction nor small visual impact; do not infer authority from implementation size.
+对限于函数或模块内部的已授权小改动，执行器把 PR 从实现、相关检查、评审到 CI 一路做到完成。
+一个模块内部几百行生产代码是好的示例，不是固定的行数额度。
+定位到视觉元素或改几行 CSS，既不证明设计方向已定论，也不证明视觉影响小；不要从实现体量推断权限。
 
-There is no fixed investigation or implementation round limit.
-Adding optional fields, passing data through an existing chain and updating a few consumers can remain a focused ticket across modules.
-File counts, failing tests and layout defects alone are not reasons to stop; fix and validate them.
+调研与实现没有固定的轮数上限。
+增加可选字段、沿既有链路传数据并更新少数消费方，即使跨模块也仍可以是聚焦工单。
+文件数、失败测试与布局缺陷本身不是停止的理由；修复并验证它们。
 
-Pause autonomous development when the scope requires breaking existing caller expectations, changing module responsibilities or coordinated redesign of multiple independent modules, or when feasible approaches repeatedly fail to make progress.
-Name the specific interface and caller impact, or the concrete missing prerequisite, and explain why a local solution is insufficient.
-Preserve useful partial work as an explicitly incomplete draft PR with actual checks and remaining issues; report blocked, or dropped on a proactive ticket.
-Do not fabricate a PR if no useful safe change exists.
-The automated-reviewer round limit applies only to automated accounts, not normal development.
+当范围需要破坏既有调用方预期、变更模块职责或协调重构多个独立模块时，或可行方案反复无法推进时，暂停自主开发。
+点明具体的接口与调用方影响、或具体缺失的前提，并解释为何局部方案不够。
+把有用的部分成果保留为明确未完成的草稿 PR，附实际检查与遗留问题；报告 blocked，主动式工单则报告 dropped。
+若不存在有用且安全的改动，就不要编造 PR。
+自动评审器的轮数上限只针对自动化账号，不针对正常开发。
 
-Pausing implementation does not end the conversation.
-Related human follow-ups trigger worker reassessment of an agent-reported blocker: new clues, corrections, change requests and questions about the difficulty all qualify.
-If the blocker is resolved or a feasible approach fits the original authorization and scope policy, resume autonomously without asking the human to say continue.
-A pure status question may receive a brief answer without resuming work when nothing relevant has changed.
-An explicit human stop or request to wait for confirmation is different: do not resume that work until the human clearly lifts it.
-Preserve that hold, its source and release condition across follow-ups, workers and restarts; questions or new technical clues do not lift it.
-Automated CI or bot feedback cannot resume paused implementation.
-Finish focused work through review and CI.
+暂停实现不结束会话。
+相关的人员跟进会促使执行器重新评估 agent 报告的阻塞：新线索、纠正、变更请求与关于难点的提问都算。
+阻塞已解除、或可行方案符合原始授权与范围策略时，自主恢复，不等人员说继续。
+无相关变化时，纯状态性问题可简短作答而不恢复工作。
+人员的明确停止或等待确认的请求则不同：人员明确解除前不恢复该工作。
+该搁置及其来源、解除条件在跟进、换执行器与重启间保持；提问或新技术线索都不解除它。
+自动化 CI 或机器人反馈不能恢复暂停的实现。
+让聚焦的工作经评审与 CI 走到完成。

@@ -37,11 +37,12 @@ interface Skill { name: string; description: string; content: string }
  * Maximum combined character count of system prompt and tool definitions per role (~5% above baseline).
  * Lower this limit when shrinking model-facing text; raise it only intentionally and explain why in the commit message.
  */
-// The worker budget covers its prompt plus tool definitions; pipeline verification added five worker
-// tools (pipeline_list/run/status/log/wait) and the work-prompt verification paragraph. The generated
-// Pipeline verification section (selection rules and the configured default) added about 400 more
-// characters, so the budget moved 43,500 → 44,000.
-const BUDGET: Record<Role, number> = { orchestrator: 59_000, worker: 44_000 }
+// The budgets cover each role's prompt plus tool definitions. The worker side once moved 43,500 → 44,000
+// when pipeline verification added five worker tools (pipeline_list/run/status/log/wait), the work-prompt
+// verification paragraph and the generated Pipeline verification section. Translating the prompt files to
+// Chinese then shrank model-facing text (42,643 → 16,370 orchestrator prompt characters, 35,277 → 14,306
+// worker), so the budgets moved 59,000 → 33,000 and 44,000 → 23,800, again ~5% above baseline.
+const BUDGET: Record<Role, number> = { orchestrator: 33_000, worker: 23_800 }
 const PROMPTS = 'prompts/, skills/', TOOLS = 'src/app/tools/', SESSIONS = 'src/app/sessions.ts'
 const NOTICES = 'src/app/notices.ts', LINKS = 'src/app/links.ts', ASSESSMENT = 'src/app/assessment.ts'
 const EXECUTOR = 'src/executor/dsh.ts', ERRORS = 'src/core/errors.ts'
@@ -67,7 +68,7 @@ const MEMBER = 'ou_alice', CHAT = 'oc_team'
 const feishu = (id: string, text: string, overrides: Record<string, unknown> = {}) => feishuTrigger({ message_id: `om_${id}`, chat_id: CHAT,
   chat_type: 'group', sender_id: MEMBER, sender_type: 'user', content: text, mentions: [{ id: 'ou_bot' }],
   create_time: String(Date.parse('2026-09-09T00:00:00Z') + Number(id) * 1000), ...overrides }, 'ou_bot', 'cli_bot')!
-const sentences = (text: string) => text.split(/(?<=[.!?])\s+|\n+/)
+const sentences = (text: string) => text.split(/(?<=[.!?。！？])\s+|\n+/)
 const words = (count: number) => Array.from({ length: count }, () => 'word').join(' ')
 
 /** Start a configured Runtime on a fake DSH host (as in tests/runtime.spec.ts) that records registered tools, prompts, skills, and delivered messages per session. */
@@ -336,10 +337,11 @@ function failures(): Map<string, string> {
     }
     // Text only one role reads names the other role's tools only in a sentence that says the other role uses them.
     const other = role === 'orchestrator' ? 'worker' : role === 'worker' ? 'orchestrator' : undefined
-    const names = other === 'worker' ? /\b(workers?|executors?)\b/i : /\b(orchestrator|main session)\b/i
+    const names = other === 'worker' ? /(?:\b(?:workers?|executors?)\b|执行器)/i : /(?:\b(?:orchestrator|main session)\b|编排器|主会话)/i
     for (const sentence of sentences(text)) {
-      for (const [, count] of sentence.matchAll(/\b(\d+)[- ]words?\b/g)) {
-        const limit = /routing/i.test(sentence) ? NOTE_WORDS : IM_WORDS
+      for (const match of sentence.matchAll(/\b(\d+)[- ]words?\b|(\d+) ?词/g)) {
+        const count = match[1] ?? match[2]!
+        const limit = /routing|路由/i.test(sentence) ? NOTE_WORDS : IM_WORDS
         if (Number(count) !== limit) fail(`"${count} words" is not ${limit}`)
       }
       for (const [token] of other && !names.test(sentence) ? sentence.matchAll(/\borchestrator_[a-z_]+/g) : []) {
@@ -404,8 +406,8 @@ it.each(['orchestrator', 'worker'] as const)('keeps the %s within its character 
 it('keeps the routing rules in dispatch, which says the main Session may accept the rest of a stop message as new work', () => {
   const route = toolsOf('orchestrator').get('orchestrator_route')!.description
   const dispatch = surfaces.find(surface => surface.where === 'orchestrator prompt runtime/dispatch')!.text
-  expect(dispatch).toContain('you may accept the rest of the message as new work')
-  expect(dispatch).toContain('decide those whose card already settles them in one orchestrator_route call')
+  expect(dispatch).toContain('消息的其余部分可作为新工作接受')
+  expect(dispatch).toContain('卡片已能定论的候选用一次 orchestrator_route 调用逐项决定')
   expect(route).not.toMatch(/needs a new ticket on another explicit instruction/)
 })
 

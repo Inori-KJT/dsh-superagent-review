@@ -1,6 +1,6 @@
 # 004 Prompts
 
-This document explains what the agents read, what a team can edit, and when changes take effect. It builds on [000 Philosophy](000-philosophy.md) through [003 Execution](003-execution.md). Prompt text is written in English.
+This document explains what the agents read, what a team can edit, and when changes take effect. It builds on [000 Philosophy](000-philosophy.md) through [003 Execution](003-execution.md). The built-in prompt text under `prompts/` is written in Chinese, while tool names, option values, schema fields, environment variables and the generated section headings (such as `## Communication` and `## Policy`) stay in English so the code that composes, parses or references them keeps working.
 
 ## What a team writes
 

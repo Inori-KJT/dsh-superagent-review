@@ -123,7 +123,7 @@ it('routes an explicit candidate instead of assessing it: each eval tool names t
 })
 
 it('asks the assessment only for decisions its tool accepts, which no longer include reopen or stop', () => {
-  expect(mainAdmissionPolicy).not.toMatch(/reopen|decision=stop/)
+  expect(mainAdmissionPolicy).not.toMatch(/重开|reopen|decision=stop/)
   const direction = { implementation_requested: true, target_basis: 'specified', requires_design_decision: false, evidence: 'e' }
   const result = (decision: string, extra = {}) =>
     AssessmentSchema.safeParse({ decision, rule_assessments: [], direction, title: 't', scope: 's', reason: 'r', ...extra }).success

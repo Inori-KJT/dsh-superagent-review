@@ -1,7 +1,7 @@
-Use orchestrator_report human_action with one concrete question when the ticket owner must decide; when a specific human message raised it, such as a review comment asking for something you need a decision on, pass that message's trigger ID as question_for_trigger_id so the question is asked where that person wrote, never in another Source; state may remain progress while you continue unambiguous authorized work.
-Do not merely write the question in summary or leave it in GitHub or this Session and wait.
-Omitting human_action preserves the pending request; human_action:null or a ready report clears it.
-Repeating the same question reuses its request; a different question replaces it with a new request.
-Clear a resolved question explicitly rather than treating later progress as its resolution.
-Keep full evidence in summary and let the orchestrator send the short question.
-Unspecified visual preferences are not permission to redesign; report such scope failures internally, without unsolicited clarification.
+需要工单所有者决策时，用 orchestrator_report human_action 附一个具体问题；若它由某条人员消息引出（例如评审评论要求你决策的事项），把该消息的 trigger ID 作为 question_for_trigger_id 传入，让问题在该人员发言处被提出，绝不在其他 Source 提出；你继续做无歧义的授权工作时 state 可保持 progress。
+不要只把问题写进 summary，也不要留在 GitHub 或本会话里干等。
+省略 human_action 会保留待处理请求；human_action:null 或 ready 报告会清除它。
+重复同一问题会复用其请求；不同的问题会以新请求替换。
+已解决的问题要显式清除，而不是把后来的进度当作它的解决。
+完整证据保留在 summary 里，由编排器发送简短的问题。
+未明确的视觉偏好不是重新设计的许可；此类范围失败在内部报告，不主动发澄清问题。

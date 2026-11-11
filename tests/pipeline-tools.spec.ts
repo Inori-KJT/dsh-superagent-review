@@ -217,8 +217,8 @@ describe('settings integration', () => {
 
   it('parses legacy settings without a pipeline block by filling defaults', () => {
     const parsed = SettingsSchema.parse({ paused: true })
-    expect(parsed.pipeline).toEqual({ verification: true, defaultPipeline: '', auth: { username: '', password: '' },
-      baseUrl: 'http://127.0.0.1:3051', by: 'superagent', waitTimeoutSeconds: 600 })
+    expect(parsed.pipeline).toEqual({ verification: true, defaultPipeline: '', defaultEnvironments: [], defaultStrategy: '',
+      auth: { username: '', password: '' }, baseUrl: 'http://127.0.0.1:3051', by: 'superagent', waitTimeoutSeconds: 600 })
   })
 
   it('exposes the pipeline block in the settings view and block read', () => {
@@ -313,6 +313,27 @@ describe('pipeline selection', () => {
     expect(service.calls.filter(call => call.startsWith('run:'))).toEqual(['run:pl-2:{}:superagent'])
   })
 
+  it('runs on the configured default nodes and strategy when the call names neither', async () => {
+    const service = fakeService()
+    const client = new PipelineClient(fakeCtx(service), () => settings())
+    const run = runTool(client, { defaultEnvironments: ['node-a', 'node-b'], defaultStrategy: 'xds-1.2' })
+    await run({ pipeline: 'pl-1' })
+    expect(service.calls.filter(call => call.startsWith('run:')))
+      .toEqual(['run:pl-1:{"environmentIds":["node-a","node-b"],"strategy":"xds-1.2"}:superagent'])
+  })
+
+  it('prefers the call\'s environments and strategy over the configured defaults, and an explicit empty environment list wins too', async () => {
+    const service = fakeService()
+    const client = new PipelineClient(fakeCtx(service), () => settings())
+    const run = runTool(client, { defaultEnvironments: ['node-a'], defaultStrategy: 'xds-1.2' })
+    await run({ pipeline: 'pl-1', environments: ['node-b'], strategy: 'xds-2.0' })
+    // environments:[] 逐项覆盖（显式无节点运行），strategy 未指定仍落到配置默认
+    await run({ pipeline: 'pl-1', environments: [] })
+    expect(service.calls.filter(call => call.startsWith('run:')))
+      .toEqual(['run:pl-1:{"environmentIds":["node-b"],"strategy":"xds-2.0"}:superagent',
+        'run:pl-1:{"environmentIds":[],"strategy":"xds-1.2"}:superagent'])
+  })
+
   it('refuses a run that names no pipeline and has no default, without listing or running', async () => {
     const service = fakeService()
     const client = new PipelineClient(fakeCtx(service), () => settings())
@@ -323,6 +344,54 @@ describe('pipeline selection', () => {
   it('registers no tools while verification is disabled', () => {
     const client = new PipelineClient(fakeCtx(fakeService()), () => settings())
     expect(pipelineTools(client, () => settings({ verification: false }).pipeline)).toEqual([])
+  })
+})
+
+describe('node list', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  const jsonResponse = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+
+  it('serves the in-process service environments when the service provides them', async () => {
+    const service = fakeService({ environments: async () => [{ id: 'node-a', name: '节点A', ip: '10.0.0.1' }] })
+    const client = new PipelineClient(fakeCtx(service), () => settings())
+    expect(await client.environments()).toEqual([{ id: 'node-a', name: '节点A', ip: '10.0.0.1' }])
+  })
+
+  it('falls back to the HTTP config read when the in-process service provides no environments (current worktable shape)', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/auth/login')) return new Response(null, { status: 302, headers: { 'set-cookie': 'dsh_auth_x=tok; Path=/' } })
+      expect(url.endsWith('/api/worktable/pipeline')).toBe(true)
+      return jsonResponse(200, { config: { environments: [{ id: 'node-a' }] } })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const client = new PipelineClient(fakeCtx(fakeService()), () => settings({ auth: { username: 'bot', password: 'secret' } }))
+    expect(await client.environments()).toEqual([{ id: 'node-a', name: 'node-a' }])
+  })
+
+  it('sanitizes the HTTP node list: no credentials surface, blank names fall back to the id', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/auth/login')) return new Response(null, { status: 302, headers: { 'set-cookie': 'dsh_auth_x=tok; Path=/' } })
+      return jsonResponse(200, { config: { environments: [
+        { id: 'node-a', name: '节点A', ip: '10.0.0.1', user: 'root', pass: 'node-secret' },
+        { id: 'node-b', name: '', user: 'root', pass: 'node-secret' },
+        'junk',
+      ] } })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const client = new PipelineClient(fakeCtx(undefined), () => settings({ auth: { username: 'bot', password: 'secret' } }))
+    const nodes = await client.environments()
+    expect(nodes).toEqual([{ id: 'node-a', name: '节点A', ip: '10.0.0.1' }, { id: 'node-b', name: 'node-b' }])
+    expect(JSON.stringify(nodes)).not.toContain('node-secret')
+    expect(JSON.stringify(nodes)).not.toContain('root')
+  })
+
+  it('throws the unavailability error when the service provides no environments and no HTTP account exists', async () => {
+    const client = new PipelineClient(fakeCtx(fakeService()), () => settings())
+    await expect(client.environments()).rejects.toThrow(PipelineUnavailableError)
   })
 })
 

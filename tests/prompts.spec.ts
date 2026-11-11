@@ -102,6 +102,14 @@ it('renders the worker Pipeline verification section from the pipeline settings'
   expect(pipelineSection(disabled.pipeline).text).toContain('Pipeline verification is disabled')
   expect(pipelineSection(disabled.pipeline).text).toContain('do not call pipeline tools')
   expect(pipelineSection(disabled.pipeline).text).not.toContain('deploy-verify')
+  const withRunDefaults = SettingsSchema.parse({ pipeline: { defaultEnvironments: ['node-a', 'node-b'], defaultStrategy: 'xds-1.2' } })
+  expect(pipelineSection(withRunDefaults.pipeline).text)
+    .toContain('pipeline_run without the environments argument targets the configured default nodes (node-a, node-b)')
+  expect(pipelineSection(withRunDefaults.pipeline).text)
+    .toContain('pipeline_run without the strategy argument uses the configured default deploy strategy "xds-1.2"')
+  expect(pipelineSection(withRunDefaults.pipeline).text).toContain('omit those arguments instead of repeating the defaults')
+  expect(pipelineSection(withoutDefault.pipeline).text).not.toContain('default nodes')
+  expect(pipelineSection(withoutDefault.pipeline).text).not.toContain('deploy strategy')
 })
 
 it('rejects unknown keys, built-in skill names and oversized configuration before persisting', () => {

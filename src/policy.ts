@@ -103,10 +103,14 @@ export const SourceInstanceSchema = z.object({ enabled: z.boolean().default(true
  *  (re-login once on 401). `by` attributes runs (BY/EXECUTOR variables, history signature, reservation admin check
  *  on the worktable side). `verification` gates the whole mechanism: off, a worker Session registers no pipeline
  *  tools and its prompt says to report without a pipeline run. `defaultPipeline` is a pipeline id or exact name that
- *  pipeline_run resolves when the message names no pipeline. */
+ *  pipeline_run resolves when the message names no pipeline. `defaultEnvironments` are node environment ids that
+ *  pipeline_run targets when the call names none (empty keeps the pipeline's own default), and `defaultStrategy` is
+ *  the deploy strategy (DEPLOY_STRATEGY) used the same way — both empty means the run body carries neither field. */
 export const PipelineConfigSchema = z.object({
   verification: z.boolean().default(true),
   defaultPipeline: z.string().trim().max(200).default(''),
+  defaultEnvironments: z.array(z.string().trim().min(1).max(100)).max(50).default([]),
+  defaultStrategy: z.string().trim().max(200).default(''),
   auth: z.object({
     username: z.string().trim().max(200).default(''),
     password: z.string().max(500).default(''),

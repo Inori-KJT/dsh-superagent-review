@@ -98,9 +98,10 @@ export function policySection(settings: Settings, config: PromptConfig = default
 const PIPELINE_HEADING = '## Pipeline verification (from this installation\'s settings; it takes precedence over any pipeline instruction elsewhere in these instructions)'
 /**
  * The worker prompt's Pipeline verification section: whether delivery verification with worktable pipelines is
- * enabled at all, and which pipeline a run uses when the source message does not name one. It is generated from the
- * pipeline settings at each model request, and nothing in the worker prompt follows it, so a pipeline settings
- * change leaves the rest of the prompt as it was.
+ * enabled at all, which pipeline a run uses when the source message does not name one, and which target nodes and
+ * deploy strategy pipeline_run falls back to when the call omits them. It is generated from the pipeline settings
+ * at each model request, and nothing in the worker prompt follows it, so a pipeline settings change leaves the rest
+ * of the prompt as it was.
  */
 export function pipelineSection(pipeline: Settings['pipeline']): { key: 'runtime/pipeline'; text: string } {
   if (!pipeline.verification) {
@@ -110,7 +111,12 @@ export function pipelineSection(pipeline: Settings['pipeline']): { key: 'runtime
   const choice = pipeline.defaultPipeline
     ? `${named}; otherwise run the configured default pipeline "${pipeline.defaultPipeline}" by calling pipeline_run without the pipeline argument (the argument names an id or the exact name from pipeline_list when the default does not apply).`
     : `${named}; otherwise call pipeline_list and pass the id or exact name of the pipeline that matches the change.`
-  return { key: 'runtime/pipeline', text: `${PIPELINE_HEADING}\n${choice}` }
+  const defaults = [
+    pipeline.defaultEnvironments.length ? `pipeline_run without the environments argument targets the configured default nodes (${pipeline.defaultEnvironments.join(', ')})` : '',
+    pipeline.defaultStrategy ? `pipeline_run without the strategy argument uses the configured default deploy strategy "${pipeline.defaultStrategy}"` : '',
+  ].filter(Boolean).join('; ')
+  const tail = defaults ? ` Unless the source message asks for other targets, omit those arguments instead of repeating the defaults.` : ''
+  return { key: 'runtime/pipeline', text: `${PIPELINE_HEADING}\n${choice}${defaults ? ` ${defaults}.${tail}` : ''}` }
 }
 /**
  * Assemble a role's system prompt sections in order from fixed templates, team sections, the generated execution environment

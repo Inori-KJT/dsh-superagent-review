@@ -3,7 +3,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { z } from 'zod'
-import { THREAD_FILTERS, TICKET_FILTERS, type Api, type ApiResponse, type PipelineOption, type RouteParams } from './api.ts'
+import { THREAD_FILTERS, TICKET_FILTERS, type Api, type ApiResponse, type PipelineNodeOption, type PipelineOption, type RouteParams } from './api.ts'
 import { sourceSkills } from './context.ts'
 import type { ModelCatalog } from '@deepseek-ai/dsh-api-session-controller/types'
 import { PromptConflict, SKILL_NAME, SKILL_PREFIX, TEAM_SECTIONS, builtInBase, builtInParts, defaultPrompts, savePrompts, type Prompts }
@@ -55,8 +55,9 @@ export interface HttpHost {
   checkSetup(): void
   requestPass(): void
   models(): Promise<ModelCatalog>
-  /** Lists every worktable pipeline selectable as the default verification pipeline. */
-  pipeline: { list(): Promise<PipelineOption[]> }
+  /** Lists every worktable pipeline selectable as the default verification pipeline, and every node (environment)
+   *  selectable as a default run target. */
+  pipeline: { list(): Promise<PipelineOption[]>; environments(): Promise<PipelineNodeOption[]> }
   readonly updates: PluginUpdater
 }
 /**
@@ -230,6 +231,7 @@ function routes(runtime: HttpHost): Routes {
     'POST setup/check': () => { runtime.checkSetup(); return { restarting: true } },
     'GET models': () => runtime.models(),
     'GET pipelines': () => runtime.pipeline.list(),
+    'GET pipeline-nodes': () => runtime.pipeline.environments(),
     'GET prompts': ({ query }) => { const { revision, offset } = PromptsQuery.parse(query); return promptsView(runtime, revision, offset) },
     'PUT prompts': async input => {
       const request = z.object({ config: z.unknown(), baseRevision: z.number().int().nonnegative() }).parse(await promptBody(input))

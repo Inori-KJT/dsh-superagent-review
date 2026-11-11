@@ -28,6 +28,9 @@ export interface WorktablePipelineService {
   status(runId: string): Promise<PipelineStatus>
   log(runId: string, stageId: string, opts?: { revision?: number; sinceEnd?: number; tailLines?: number }): Promise<{ text?: string; append?: string; baseLen: number; endLen: number; truncated: boolean; revision: number } | null>
   cancel(runId: string): Promise<{ ok: boolean; state: 'queued' | 'running' | 'missing' | 'forbidden' }>
+  /** Node (environment) list for the panel's default-target picker. Optional because the worktable's own service
+   *  does not provide it yet: when absent, the HTTP fallback's `/api/worktable/pipeline` config read serves it. */
+  environments?(): Promise<Array<{ id: string; name: string; ip?: string }>>
 }
 
 /** Thrown by every pipeline tool when neither the in-process service nor the HTTP fallback is usable. */
@@ -116,6 +119,21 @@ class HttpPipelineBackend implements WorktablePipelineService {
         name: typeof p.name === 'string' && p.name ? p.name : p.id,
         stageCount: Array.isArray(p.stages) ? p.stages.length : 0,
         defaults: p.defaults && typeof p.defaults === 'object' && !Array.isArray(p.defaults) ? p.defaults : {},
+      }))
+  }
+
+  /** Node (environment) list from the same pipeline config read. The worktable entries also carry SSH credentials
+   *  (`user`/`pass`); only id/name/ip are returned so the panel never sees them. */
+  async environments(): Promise<Array<{ id: string; name: string; ip?: string }>> {
+    const data = await this.json(await this.request('/api/worktable/pipeline', { method: 'GET' }), 'Pipeline node list')
+    const config = data && data.config && typeof data.config === 'object' ? data.config : {}
+    const environments = Array.isArray(config.environments) ? config.environments : []
+    return environments
+      .filter((e: any) => e && typeof e.id === 'string' && e.id)
+      .map((e: any) => ({
+        id: e.id,
+        name: typeof e.name === 'string' && e.name ? e.name : e.id,
+        ...(typeof e.ip === 'string' && e.ip ? { ip: e.ip } : {}),
       }))
   }
 
@@ -213,6 +231,15 @@ export class PipelineClient {
     return Promise.reject(new PipelineUnavailableError())
   }
   list(): Promise<Array<{ id: string; name: string; stageCount: number; defaults: Record<string, unknown> }>> { return this.via(backend => backend.list()) }
+  /** Node list for the panel: the in-process service when it exposes `environments()` (current worktable
+   *  versions do not), else the HTTP fallback, else {@link PipelineUnavailableError}. */
+  environments(): Promise<Array<{ id: string; name: string; ip?: string }>> {
+    const svc = this.service()
+    if (svc && typeof svc.environments === 'function') return svc.environments()
+    const http = this.http()
+    if (http) return http.environments()
+    return Promise.reject(new PipelineUnavailableError())
+  }
   run(pipelineId: string, body?: Record<string, unknown>): Promise<{ ok: true; accepted: true; runId: string; pipelineId: string; pipelineName: string }> {
     return this.via(backend => backend.run(pipelineId, body, { by: this.settings().pipeline.by }))
   }
@@ -250,15 +277,17 @@ export function pipelineTools(pipeline: PipelineClient, defaults: () => Settings
     }),
     tool({
       name: 'pipeline_run',
-      description: 'Submit a worktable pipeline run for pre-delivery verification (accepted into the execution queue, runs asynchronously); observe it with pipeline_wait, never by polling pipeline_status. Omit the pipeline argument to run the configured default pipeline.',
+      description: 'Submit a worktable pipeline run for pre-delivery verification (accepted into the execution queue, runs asynchronously); observe it with pipeline_wait, never by polling pipeline_status. Omit the pipeline argument to run the configured default pipeline; omitted environments and strategy arguments likewise use the defaults configured in the management panel.',
       schema: z.object({
         pipeline: z.string().min(1).optional().describe('Pipeline id, or its exact name as shown by pipeline_list; omit to use the default pipeline configured in the management panel.'),
         branch: z.string().trim().min(1).max(300).optional().describe('Branch to run with; omit to use the pipeline default.'),
         presets: z.array(z.string().min(1)).optional().describe('Preset task keys to include; omit to use the pipeline default.'),
-        environments: z.array(z.string().min(1)).optional().describe('Target node environment ids; omit to use the pipeline default.'),
+        environments: z.array(z.string().min(1)).optional().describe('Target node environment ids; omit to use the default nodes configured in the management panel (an empty array is an explicit no-node run).'),
+        strategy: z.string().trim().min(1).max(200).optional().describe('Deploy strategy name (DEPLOY_STRATEGY); omit to use the default configured in the management panel.'),
       }).strict(),
       execute: async args => {
-        const requested = args.pipeline ?? defaults().defaultPipeline
+        const config = defaults()
+        const requested = args.pipeline ?? config.defaultPipeline
         if (!requested) throw new Error('No pipeline specified and no default pipeline configured: name one in the source message (such as 流水线 <name>) or set the default pipeline in the management panel.')
         let pipelineId = requested
         const list = await pipeline.list()
@@ -271,7 +300,10 @@ export function pipelineTools(pipeline: PipelineClient, defaults: () => Settings
         const body: Record<string, unknown> = {}
         if (args.branch) body.branch = args.branch
         if (args.presets) body.presets = args.presets
-        if (args.environments) body.environmentIds = args.environments
+        const environments = args.environments ?? (config.defaultEnvironments.length ? config.defaultEnvironments : undefined)
+        if (environments) body.environmentIds = environments
+        const strategy = args.strategy ?? config.defaultStrategy
+        if (strategy) body.strategy = strategy
         try { return await pipeline.run(pipelineId, body) } catch (error) { rethrowReserved(error) }
       },
     }),

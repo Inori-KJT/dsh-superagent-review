@@ -5,7 +5,7 @@ import { LIMITS } from '../limits.ts'
 import { usePoll, type SettingsView, type SourceView, type StateView } from './api.ts'
 import { DisclosureRow, Icon, InfoTip, Input, Pill, Switch } from './controls.tsx'
 import { SaveBar } from './draft.tsx'
-import { PipelineDefaultField } from './pipeline-field.tsx'
+import { PipelineDefaultField, PipelineNodesField } from './pipeline-field.tsx'
 import { usePanel } from './provider.tsx'
 import { TicketLine } from './rows.tsx'
 import { ConfigHistory, Field, Fields, ModelField, numberOf, useBlockDraft, useSettings } from './settings-kit.tsx'
@@ -137,8 +137,17 @@ export function ExecutionSettings() {
             <Switch checked={pipelineValue.verification} label={t('pipelineVerifyEnabled')}
               onChange={checked => editPipeline({ verification: checked })} />
           </Field>
-          {pipelineValue.verification && <PipelineDefaultField value={pipelineValue.defaultPipeline}
-            onChange={defaultPipeline => editPipeline({ defaultPipeline })} />}
+          {pipelineValue.verification && <>
+            <PipelineDefaultField value={pipelineValue.defaultPipeline}
+              onChange={defaultPipeline => editPipeline({ defaultPipeline })} />
+            <PipelineNodesField value={pipelineValue.defaultEnvironments}
+              onChange={defaultEnvironments => editPipeline({ defaultEnvironments })} />
+            <Field label={t('pipelineDefaultStrategy')} hint={t('pipelineDefaultStrategyHint')}>
+              <Input className="dt-mono" value={pipelineValue.defaultStrategy} placeholder={t('pipelineDefaultStrategyEmpty')}
+                spellCheck={false} maxLength={200}
+                onChange={event => editPipeline({ defaultStrategy: event.target.value })} />
+            </Field>
+          </>}
           <Field label={t('pipelineBaseUrl')} hint={t('pipelineBaseUrlHint')}>
             <Input className="dt-mono" value={pipelineValue.baseUrl} placeholder="http://127.0.0.1:3051" spellCheck={false}
               onChange={event => editPipeline({ baseUrl: event.target.value })} />

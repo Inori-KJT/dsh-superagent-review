@@ -95,6 +95,8 @@ export interface PanelServer {
   person: TicketRow[]; search: Pick<ApiResponse<'GET search'>, 'items' | 'threads'>; history: HistoryView
   pipelines: ApiResponse<'GET pipelines'>
   pipelineError?: string
+  nodes: ApiResponse<'GET pipeline-nodes'>
+  nodeError?: string
   update: ApiResponse<'GET update'>
   release: ApiResponse<'GET update/check'>
   applyResult: ApiResponse<'POST update/apply'>
@@ -277,6 +279,11 @@ function initial(): PanelServer {
       { id: 'pl-regression', name: '回归验证', stageCount: 2 },
       { id: 'pl-smoke', name: 'Smoke Pipeline', stageCount: 1 },
     ],
+    nodes: [
+      { id: 'node-a', name: '节点A', ip: '10.0.0.1' },
+      { id: 'node-b', name: '节点B', ip: '10.0.0.2' },
+      { id: 'node-c', name: 'GPU 节点C', ip: '10.0.0.3' },
+    ],
     update: { currentVersion: '0.1.0', applying: false, settings: { tokenSet: true, tokenMasked: '••••3456',
       repo: 'TokensService/dsh-superagent-prototype', checkIntervalHours: 24, includePrerelease: false } },
     release: { currentVersion: '0.1.0', latestVersion: '0.1.0', tag: 'v0.1.0', notes: '', url: '', updateAvailable: false,
@@ -419,6 +426,7 @@ const ROUTES: { [K in keyof Api]: Route<K> } = {
     groups: [{ id: 'worker-provider', name: 'Worker provider', models: [{ id: 'worker-model', name: 'Worker model',
       reasoning: { efforts: [{ id: 'high', name: 'High' }] } }] }] }) },
   'GET pipelines': { answer: () => server.pipelineError ? refuse(500, server.pipelineError) : server.pipelines },
+  'GET pipeline-nodes': { answer: () => server.nodeError ? refuse(500, server.nodeError) : server.nodes },
   'GET prompts': { query: ['revision', 'offset'], answer: () => server.prompts },
   'PUT prompts': { body: true, answer: ({ body }) => {
     const { revision } = server.prompts

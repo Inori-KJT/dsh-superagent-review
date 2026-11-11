@@ -24,6 +24,8 @@ export type ThreadFilter = typeof THREAD_FILTERS[number]
 interface Paged { offset?: number; limit?: number }
 /** One selectable worktable pipeline in the Execution settings. */
 export interface PipelineOption { id: string; name: string; stageCount: number }
+/** One worktable node (environment) selectable as a default run target in the Execution settings. */
+export interface PipelineNodeOption { id: string; name: string; ip?: string }
 /** Whether a context update was already injected into the main Session or is still pending delivery. */
 type Delivery = 'injected' | 'pending'
 
@@ -53,6 +55,7 @@ export interface Api {
   'POST tickets/:id/stop': { response: { stopped: true } }
   'POST executor/pause': { body: { paused: boolean }; response: { paused: boolean } }
   'GET pipelines': { response: PipelineOption[] }
+  'GET pipeline-nodes': { response: PipelineNodeOption[] }
   'PUT settings/:block': { body: { value: unknown; revision: number }; response: { revision: number; restarting: boolean } }
   'GET policy/history': { response: HistoryView }
   'POST policy-sync/:id': { response: { policy: unknown } }

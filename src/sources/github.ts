@@ -10,6 +10,7 @@ import { branchCiTrigger, ciTrigger, commentTrigger, CommentSchema, githubAddres
 import { githubLink, sendGithub } from './github-channel.ts'
 import type { GithubComment, PullRef } from './github-trigger.ts'
 import { observePull, pullsOf, readPull, type Pull } from './github-pull.ts'
+import { pollPrVerification } from './github-pr-verify.ts'
 import { health, sourceContext, type Health, type SourceContext } from './host.ts'
 import { KV } from '../kv.ts'
 import { cursorAt, pause, POLL_HORIZON_MS, pollThreads as pollEach } from './poll.ts'
@@ -123,8 +124,9 @@ export function apply(ctx: Context): void {
   ctx.effect(() => {
     const source = sourceContext(ctx.orchestrator, githubKind)
     const controller = new AbortController()
+    const log = (text: string) => { ctx.logger.warn('dsh-superagent github: %s', text) }
     // Unhandled rejections terminate the DSH process, so a failure escaping the polling loop is reported as source health instead.
-    const running = watch(source, controller.signal)
+    const running = watch(source, controller.signal, log)
       .catch((error: unknown) => { source.report('github', { state: 'error', detail: String(error) }) })
     return async () => { controller.abort(); await running }
   })
@@ -133,7 +135,7 @@ export function apply(ctx: Context): void {
 export function pollFailure(failures: number, threshold: number, error: unknown): Health | undefined {
   return failures >= threshold ? health('error', 'pollFailures', { count: String(failures), error: String(error) }) : undefined
 }
-async function watch(ctx: SourceContext, signal: AbortSignal): Promise<void> {
+async function watch(ctx: SourceContext, signal: AbortSignal, log: (text: string) => void = () => {}): Promise<void> {
   let interval = 60
   let failures = 0
   await ctx.ready
@@ -142,7 +144,7 @@ async function watch(ctx: SourceContext, signal: AbortSignal): Promise<void> {
   while (!signal.aborted) {
     const config = ctx.config<GithubConfig>(SOURCE)
     try {
-      if (config) interval = await pollRound(ctx, signal)
+      if (config) interval = await pollRound(ctx, signal, log)
       else ctx.report('github', health('paused', 'sourceOff'))
       failures = 0
     } catch (error) {
@@ -286,18 +288,20 @@ async function pollBranchCi(ctx: SourceContext, round: Round): Promise<void> {
   ctx.state.set(KV.github.branchCi, { branch, failures: now, revision })
 }
 /**
- * One polling round: notifications, then observed repository streams, then the PRs of open tickets with their CI, then
- * subscribed Threads. Each step and each Issue, PR, or Thread fails independently so all steps run before the round fails.
- * Other read failures (including 404) fail the round toward the error threshold, whereas deleted (410) or abandoned
- * (24h+) threads are recorded only on the thread and in health detail.
+ * One polling round: notifications, then observed repository streams, then PR verification (GitCode), then the PRs of
+ * open tickets with their CI, then subscribed Threads. Each step and each Issue, PR, or Thread fails independently so
+ * all steps run before the round fails. Other read failures (including 404) fail the round toward the error threshold,
+ * whereas deleted (410) or abandoned (24h+) threads are recorded only on the thread and in health detail.
  * @returns the polling interval requested by GitHub, in seconds.
  */
-export async function pollRound(ctx: SourceContext, signal?: AbortSignal): Promise<number> {
+export async function pollRound(ctx: SourceContext, signal?: AbortSignal, log: (text: string) => void = () => {}): Promise<number> {
   const round = newRound(signal)
   const platform = ctx.deployment.github.platform ?? 'github'
   const notified = platform === 'gitcode' ? { value: { count: 0, interval: 60 } }
     : await pollNotifications(ctx, round).then(value => ({ value }), (error: unknown) => ({ error }))
   await pollRepository(ctx, round)
+  try { await pollPrVerification(ctx, round, log) }
+  catch (error) { if (!stopped(ctx, round)) round.failures.push(`pr verification: ${String(error)}`) }
   await pollTicketPulls(ctx, signal, round)
   await pollThreads(ctx, signal, round)
   if ('error' in notified) throw notified.error

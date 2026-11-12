@@ -242,6 +242,23 @@ it('saves the default deploy strategy typed into its field', async () => {
   expect(saved?.body).toMatchObject({ value: { defaultStrategy: 'xds-1.2' } })
 })
 
+it('toggles automatic PR verification on the Execution settings and saves it into the pipeline block', async () => {
+  await mount()
+  await click(zh['tab.execution'])
+  await click(find(zh['tab.settings'], '.dt-status-head button'))
+  expect(text()).toContain(zh.pipelinePrVerification)
+  const prSwitch = () => document.querySelector(`button[role="switch"][aria-label="${zh.pipelinePrVerification}"]`)!
+  // The hint rides on the field's info button as its label.
+  expect(prSwitch().closest('.dt-field')!.querySelector('.dt-info')?.getAttribute('aria-label')).toBe(zh.pipelinePrVerificationHint)
+  expect(prSwitch().getAttribute('aria-checked')).toBe('false')
+  await click(prSwitch() as HTMLElement)
+  expect(prSwitch().getAttribute('aria-checked')).toBe('true')
+  await click(zh.save)
+  expect(server.settings.pipeline.prVerification).toBe(true)
+  const saved = server.requests.find(request => request.method === 'PUT' && request.path === 'settings/pipeline')
+  expect(saved?.body).toMatchObject({ value: { prVerification: true } })
+})
+
 it('reports a node list failure and reloads it without losing the current nodes', async () => {
   server.settings = { ...server.settings, pipeline: { ...server.settings.pipeline, defaultEnvironments: ['node-a'] } }
   server.nodeError = 'worktable stopped'

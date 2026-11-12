@@ -382,6 +382,8 @@ const TEXT = {
   pipelineIntro: ['流水线验证：执行器完工前可调用工作台流水线做交付验证；优先使用进程内服务，不可用时可回退到下方 Web API 账号。', 'Pipeline verification: workers can run a worktable pipeline before delivery; the in-process service is preferred, with the web API account below as fallback.'],
   pipelineVerifyEnabled: ['启用流水线验证', 'Enable pipeline verification'],
   pipelineVerifyEnabledHint: ['关闭后执行器不再注册流水线工具，完工直接汇报；对设置保存后新启动的执行器 Session 生效。', 'When off, workers register no pipeline tools and report without a pipeline run; applies to worker Sessions started after the change is saved.'],
+  pipelinePrVerification: ['PR 自动验证', 'Automatic PR verification'],
+  pipelinePrVerificationHint: ['打开后，GitCode 来源在 PR 新开或源分支有新推送时自动运行默认流水线，并把结果（成功/失败与失败阶段）评论回 PR；须先配置默认流水线。智能体自己交付的 PR 除外（执行器完工前已验证）。GitHub 暂不支持。', 'When on, the GitCode Source runs the default pipeline on every new PR and each push to its head branch, and comments the result (success/failure and failed stages) back on the PR; requires a default pipeline. The agent\'s own delivery PRs are excluded (workers already verify those before delivery). GitHub is not supported yet.'],
   pipelineDefault: ['默认流水线', 'Default pipeline'],
   pipelineDefaultHint: ['消息未指定流水线时执行器默认运行的流水线；从列表选择后保存其 id，避免同名流水线歧义。留空表示无默认，须由消息指定或执行器从 pipeline_list 选择。', 'The pipeline workers run when the source message names none. Choosing from the list saves its id, avoiding ambiguity between same-named pipelines; empty means no default — the message must name one, or the worker picks from pipeline_list.'],
   pipelineSearch: ['搜索流水线名称或 id', 'Search pipeline name or id'],

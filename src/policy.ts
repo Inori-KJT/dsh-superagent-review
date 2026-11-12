@@ -105,9 +105,13 @@ export const SourceInstanceSchema = z.object({ enabled: z.boolean().default(true
  *  tools and its prompt says to report without a pipeline run. `defaultPipeline` is a pipeline id or exact name that
  *  pipeline_run resolves when the message names no pipeline. `defaultEnvironments` are node environment ids that
  *  pipeline_run targets when the call names none (empty keeps the pipeline's own default), and `defaultStrategy` is
- *  the deploy strategy (DEPLOY_STRATEGY) used the same way — both empty means the run body carries neither field. */
+ *  the deploy strategy (DEPLOY_STRATEGY) used the same way — both empty means the run body carries neither field.
+ *  `prVerification` is a separate non-model path: the GitCode Source runs the default pipeline on every PR the
+ *  repository receives (opened or pushed to) except the agent's own delivery PRs, and comments the result back
+ *  on the PR; it needs `defaultPipeline` set and does nothing while that is empty. */
 export const PipelineConfigSchema = z.object({
   verification: z.boolean().default(true),
+  prVerification: z.boolean().default(false),
   defaultPipeline: z.string().trim().max(200).default(''),
   defaultEnvironments: z.array(z.string().trim().min(1).max(100)).max(50).default([]),
   defaultStrategy: z.string().trim().max(200).default(''),

@@ -576,6 +576,12 @@ describe('github source', () => {
     expect(h.receive.mock.calls[0]![0]).toMatchObject({ actor: { id: 'carol' }, text: 'APPROVED review of commit abc123', meta: { kind: 'review' } })
     h.store.close()
   })
+  it('adds no PR-list read to a polling round while the host provides no pipeline port', async () => {
+    const h = host()
+    const reads = github(h, { notifications: [] })
+    await pollRound(h)
+    expect(bare(reads)).toEqual(['notifications'])
+  })
   it('reads each PR once per round and takes its end, auto-merge and CI from that read', async () => {
     const h = host()
     h.store.tickets.save({ ...openTicket('t9'), ...pulled(9) })

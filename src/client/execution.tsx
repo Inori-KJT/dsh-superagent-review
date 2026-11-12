@@ -148,6 +148,10 @@ export function ExecutionSettings() {
                 onChange={event => editPipeline({ defaultStrategy: event.target.value })} />
             </Field>
           </>}
+          <Field label={t('pipelinePrVerification')} hint={t('pipelinePrVerificationHint')}>
+            <Switch checked={pipelineValue.prVerification} label={t('pipelinePrVerification')}
+              onChange={checked => editPipeline({ prVerification: checked })} />
+          </Field>
           <Field label={t('pipelineBaseUrl')} hint={t('pipelineBaseUrlHint')}>
             <Input className="dt-mono" value={pipelineValue.baseUrl} placeholder="http://127.0.0.1:3051" spellCheck={false}
               onChange={event => editPipeline({ baseUrl: event.target.value })} />

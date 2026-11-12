@@ -22,9 +22,15 @@ export interface PipelineStatus {
   queuedAt?: number
   source: 'live' | 'history'
 }
+/** A run the worktable accepted into its execution queue. */
+export interface PipelineRun { ok: true; accepted: true; runId: string; pipelineId: string; pipelineName: string }
+/** Execution-record share content: the record id the worktable page shows and an absolute run-link URL. */
+export interface PipelineShare { id: string; url: string }
+/** Observes each accepted run together with its share content (null when the worktable has no share API). */
+export type PipelineRunObserver = (run: PipelineRun, share: PipelineShare | null) => void
 export interface WorktablePipelineService {
   list(): Promise<Array<{ id: string; name: string; stageCount: number; defaults: Record<string, unknown> }>>
-  run(pipelineId: string, body?: Record<string, unknown>, options?: { by?: string }): Promise<{ ok: true; accepted: true; runId: string; pipelineId: string; pipelineName: string }>
+  run(pipelineId: string, body?: Record<string, unknown>, options?: { by?: string }): Promise<PipelineRun>
   status(runId: string): Promise<PipelineStatus>
   log(runId: string, stageId: string, opts?: { revision?: number; sinceEnd?: number; tailLines?: number }): Promise<{ text?: string; append?: string; baseLen: number; endLen: number; truncated: boolean; revision: number } | null>
   cancel(runId: string): Promise<{ ok: boolean; state: 'queued' | 'running' | 'missing' | 'forbidden' }>
@@ -142,7 +148,7 @@ class HttpPipelineBackend implements WorktablePipelineService {
       }))
   }
 
-  async run(pipelineId: string, body?: Record<string, unknown>, options?: { by?: string }): Promise<{ ok: true; accepted: true; runId: string; pipelineId: string; pipelineName: string }> {
+  async run(pipelineId: string, body?: Record<string, unknown>, options?: { by?: string }): Promise<PipelineRun> {
     const input = { ...(body ?? {}), by: options?.by ?? 'superagent', source: 'api' }
     const data = await this.json(await this.request(`/api/worktable/pipeline/run/${encodeURIComponent(pipelineId)}`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input),
@@ -250,7 +256,7 @@ export class PipelineClient {
     if (http) return http.environments()
     return Promise.reject(new PipelineUnavailableError())
   }
-  run(pipelineId: string, body?: Record<string, unknown>): Promise<{ ok: true; accepted: true; runId: string; pipelineId: string; pipelineName: string }> {
+  run(pipelineId: string, body?: Record<string, unknown>): Promise<PipelineRun> {
     return this.via(backend => backend.run(pipelineId, body, { by: this.settings().pipeline.by }))
   }
   status(runId: string): Promise<PipelineStatus> { return this.via(backend => backend.status(runId)) }
@@ -260,7 +266,7 @@ export class PipelineClient {
    *  or the lookup fails — share content is an optional enhancement, never a failure of the surrounding path.
    *  A site-relative url (worktable externalAccess unset) is resolved against `pipeline.baseUrl`, the origin
    *  of the same dsh web this client already authenticates against. */
-  async share(runId: string): Promise<{ id: string; url: string } | null> {
+  async share(runId: string): Promise<PipelineShare | null> {
     const svc = this.service()
     const backend = typeof svc?.share === 'function' ? svc : this.http()
     if (!backend || typeof backend.share !== 'function') return null
@@ -288,9 +294,21 @@ const interruptible = (ms: number, signal?: AbortSignal): Promise<void> => new P
   signal.addEventListener('abort', onAbort, { once: true })
 })
 
+/** The worktable page's 执行记录 → 分享 text: 流水线名称 / 流水线运行ID / 运行链接. `pipeline_run` posts it on the
+ *  ticket's source conversation, so the person who asked can open the run. The id prefers the record's sequence
+ *  number and falls back to the run id; a worktable without share content yields the two lines it can fill. */
+export function pipelineRunShareText(pipelineName: string, runId: string, share: PipelineShare | null): string {
+  return [
+    `流水线名称：${pipelineName}`,
+    `流水线运行ID：${share?.id ?? runId}`,
+    ...share ? [`运行链接：${share.url}`] : [],
+  ].join('\n')
+}
+
 /** Pipeline verification tools registered on worker Sessions (see prompts/work.md). When the settings disable
- *  pipeline verification, no tools are registered at all: a worker cannot call what does not exist. */
-export function pipelineTools(pipeline: PipelineClient, defaults: () => Settings['pipeline']): Tool[] {
+ *  pipeline verification, no tools are registered at all: a worker cannot call what does not exist. `onRun`
+ *  observes each accepted run (and its optional share content) after `pipeline_run` submits it. */
+export function pipelineTools(pipeline: PipelineClient, defaults: () => Settings['pipeline'], onRun?: PipelineRunObserver): Tool[] {
   if (!defaults().verification) return []
   return [
     tool({
@@ -301,7 +319,7 @@ export function pipelineTools(pipeline: PipelineClient, defaults: () => Settings
     }),
     tool({
       name: 'pipeline_run',
-      description: 'Submit a worktable pipeline run for pre-delivery verification (accepted into the execution queue, runs asynchronously); observe it with pipeline_wait, never by polling pipeline_status. Omit the pipeline argument to run the configured default pipeline; omitted environments and strategy arguments likewise use the defaults configured in the management panel.',
+      description: 'Submit a worktable pipeline run for pre-delivery verification (accepted into the execution queue, runs asynchronously; its share content is also posted on the ticket\'s source conversation); observe it with pipeline_wait, never by polling pipeline_status. Omit the pipeline argument to run the configured default pipeline; omitted environments and strategy arguments likewise use the defaults configured in the management panel.',
       schema: z.object({
         pipeline: z.string().min(1).optional().describe('Pipeline id, or its exact name as shown by pipeline_list; omit to use the default pipeline configured in the management panel.'),
         branch: z.string().trim().min(1).max(300).optional().describe('Branch to run with; omit to use the pipeline default.'),
@@ -328,7 +346,14 @@ export function pipelineTools(pipeline: PipelineClient, defaults: () => Settings
         if (environments) body.environmentIds = environments
         const strategy = args.strategy ?? config.defaultStrategy
         if (strategy) body.strategy = strategy
-        try { return await pipeline.run(pipelineId, body) } catch (error) { rethrowReserved(error) }
+        let run: PipelineRun
+        try { run = await pipeline.run(pipelineId, body) } catch (error) { rethrowReserved(error) }
+        // Share content and its observer are enhancements: neither may turn an accepted run into a tool error.
+        if (onRun) {
+          const share = await pipeline.share(run.runId).catch(() => null)
+          try { onRun(run, share) } catch { /* posting the share comment is best-effort */ }
+        }
+        return run
       },
     }),
     tool({

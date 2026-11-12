@@ -1,6 +1,6 @@
 /** Executor Session tools for reading ticket context, acknowledging requests, managing threads, handing back out-of-scope triggers, reporting status, and verifying delivery through worktable pipelines. */
 import { z } from 'zod'
-import { liveTicket, type EngineForExecutor, type Ticket } from '../../core/index.ts'
+import { key, liveTicket, type EngineForExecutor, type OutboundMessage, type Ticket, type Trigger } from '../../core/index.ts'
 import { IM_WORDS } from '../../infra/text.ts'
 import { claimPull, readPull } from '../../sources/github-pull.ts'
 import type { SourceContext } from '../../sources/host.ts'
@@ -9,7 +9,7 @@ import type { Store } from '../store.ts'
 import { reportRelay, threadFollowedNotice } from '../notices.ts'
 import type { Sessions } from '../sessions.ts'
 import { AcknowledgementSchema, readTool, tool, type Tool } from './tool.ts'
-import { pipelineTools, type PipelineClient } from './pipeline.ts'
+import { pipelineRunShareText, pipelineTools, type PipelineClient, type PipelineRun, type PipelineRunObserver, type PipelineShare } from './pipeline.ts'
 import type { PipelineConfig } from '../../policy.ts'
 
 export interface ExecutorToolsHost {
@@ -26,10 +26,25 @@ export interface ExecutorToolsHost {
   sendReplies(): Promise<void>
 }
 
+/** The share comment `pipeline_run` posts back where the ticket started: the worktable page's 执行记录 → 分享 text
+ *  (流水线名称 / 流水线运行ID / 运行链接) on the GitHub or GitCode Issue conversation. PR conversations already carry
+ *  the automatic verification comments, and a non-GitHub source (Feishu) has no Issue to comment on, so both skip. */
+export function pipelineShareNotice(ticket: Pick<Ticket, 'id' | 'origin'>, trigger: Trigger | undefined, run: PipelineRun, share: PipelineShare | null): OutboundMessage | undefined {
+  const channel = trigger?.channel
+  if (!channel || channel.source !== 'github' || trigger.meta.isPr === true) return undefined
+  return { id: key('pipeline-share', ticket.id, run.runId), channel,
+    text: pipelineRunShareText(run.pipelineName, run.runId, share), kind: 'notice', ticketId: ticket.id }
+}
+
 export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
   const ticketId = ticket.id
+  // A worker's pipeline_run reposts the run's share content on the ticket's source Issue.
+  const shareRun: PipelineRunObserver = (run, share) => {
+    const notice = pipelineShareNotice(ticket, host.github.triggers.get(ticket.origin.triggerId), run, share)
+    if (notice) host.github.notify(notice)
+  }
   return [
-    ...pipelineTools(host.pipeline, () => host.pipelineDefaults()),
+    ...pipelineTools(host.pipeline, () => host.pipelineDefaults(), shareRun),
     readTool('Read one page of a resource of this ticket that the resource parameter lists. Follow next_offset, and next_resource where a page names one.',
       true, (resource, offset, limit, signal) => readResource(host.resources, resource, offset, limit, ticketId, signal)),
     tool({

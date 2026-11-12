@@ -6,8 +6,10 @@ import '../src/app/assessment.ts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
 import { SettingsSchema, type PipelineConfig } from '../src/policy.ts'
-import { UserError } from '../src/core/index.ts'
-import { PipelineClient, PipelineUnavailableError, pipelineTools, type WorktablePipelineService } from '../src/app/tools/pipeline.ts'
+import { key, UserError, type ChannelRef, type Ticket, type Trigger } from '../src/core/index.ts'
+import { PipelineClient, PipelineUnavailableError, pipelineRunShareText, pipelineTools, type PipelineRun, type WorktablePipelineService } from '../src/app/tools/pipeline.ts'
+import { executorTools, pipelineShareNotice, type ExecutorToolsHost } from '../src/app/tools/executor.ts'
+import { githubChannel } from '../src/sources/github-trigger.ts'
 import { startRuntime, type Host } from './fixtures/host.ts'
 
 const settings = (pipeline?: Partial<PipelineConfig>) => SettingsSchema.parse(pipeline ? { pipeline } : {})
@@ -382,6 +384,88 @@ describe('pipeline selection', () => {
   it('registers no tools while verification is disabled', () => {
     const client = new PipelineClient(fakeCtx(fakeService()), () => settings())
     expect(pipelineTools(client, () => settings({ verification: false }).pipeline)).toEqual([])
+  })
+})
+
+describe('run share comment', () => {
+  const accepted: PipelineRun = { ok: true, accepted: true, runId: 'svc-run-1', pipelineId: 'pl-1', pipelineName: '部署验证' }
+  const share = { id: '42', url: 'http://1.95.87.43:30101/api/worktable/site/z/pipeline.html?run=42' }
+  const issueTrigger = (): Trigger => ({
+    id: 'tr-1', source: 'github', threads: [{ source: 'github', id: '12' }], actor: { source: 'github', id: 'alice' },
+    human: true, at: '2026-11-12T00:00:00.000Z', text: '跑一下流水线',
+    channel: githubChannel(12, 'https://gitcode.com/acme/widgets/issues/12'),
+    url: 'https://gitcode.com/acme/widgets/issues/12', meta: { number: 12, isPr: false, kind: 'issue' },
+  })
+  const ticket = { id: 't-1', origin: { triggerId: 'tr-1' } } as Ticket
+
+  it('renders the worktable share format, omitting the link line without share content', () => {
+    expect(pipelineRunShareText('部署验证', 'svc-run-1', share))
+      .toBe(`流水线名称：部署验证\n流水线运行ID：42\n运行链接：${share.url}`)
+    expect(pipelineRunShareText('部署验证', 'svc-run-1', null)).toBe('流水线名称：部署验证\n流水线运行ID：svc-run-1')
+  })
+
+  it('hands pipeline_run the accepted run and its resolved share content', async () => {
+    const service = fakeService({ async share() { return { ok: true, id: '42', url: '/api/worktable/site/z/pipeline.html?run=42' } } })
+    const client = new PipelineClient(fakeCtx(service), () => settings())
+    const seen: Array<[PipelineRun, { id: string; url: string } | null]> = []
+    const run = pipelineTools(client, defaults, (result, info) => { seen.push([result, info]) }).find(t => t.name === 'pipeline_run')!
+    await run.execute({ pipeline: 'pl-1' }, new AbortController().signal)
+    expect(seen).toEqual([[accepted, { id: '42', url: 'http://127.0.0.1:3051/api/worktable/site/z/pipeline.html?run=42' }]])
+  })
+
+  it('returns the accepted run when share content is absent or its lookup fails, and never fails on the observer', async () => {
+    const seen: Array<[PipelineRun, { id: string; url: string } | null]> = []
+    const noShare = pipelineTools(new PipelineClient(fakeCtx(fakeService()), () => settings()), defaults,
+      (result, info) => { seen.push([result, info]); throw new Error('comment backend down') }).find(t => t.name === 'pipeline_run')!
+    await expect(noShare.execute({ pipeline: 'pl-1' }, new AbortController().signal)).resolves.toMatchObject({ runId: 'svc-run-1' })
+    expect(seen).toEqual([[accepted, null]])
+    const failing = fakeService({ async share() { throw new Error('boom') } })
+    const seen2: Array<[PipelineRun, { id: string; url: string } | null]> = []
+    const lookup = pipelineTools(new PipelineClient(fakeCtx(failing), () => settings()), defaults,
+      (result, info) => { seen2.push([result, info]) }).find(t => t.name === 'pipeline_run')!
+    await expect(lookup.execute({ pipeline: 'pl-2' }, new AbortController().signal)).resolves.toMatchObject({ runId: 'svc-run-1' })
+    expect(seen2).toEqual([[{ ...accepted, pipelineId: 'pl-2' }, null]])
+  })
+
+  it('builds the share comment only for GitHub/GitCode issue conversations', () => {
+    expect(pipelineShareNotice(ticket, issueTrigger(), accepted, share)).toEqual({
+      id: key('pipeline-share', 't-1', 'svc-run-1'),
+      channel: githubChannel(12, 'https://gitcode.com/acme/widgets/issues/12'),
+      text: `流水线名称：部署验证\n流水线运行ID：42\n运行链接：${share.url}`,
+      kind: 'notice', ticketId: 't-1',
+    })
+    const pull = { ...issueTrigger(), meta: { number: 12, isPr: true, kind: 'pull' } }
+    expect(pipelineShareNotice(ticket, pull, accepted, share)).toBeUndefined()
+    const feishu = { ...issueTrigger(), channel: { source: 'feishu', thread: 'feishu:oc_team:om_1', address: {} } as ChannelRef }
+    expect(pipelineShareNotice(ticket, feishu, accepted, share)).toBeUndefined()
+    expect(pipelineShareNotice(ticket, undefined, accepted, share)).toBeUndefined()
+  })
+
+  it('posts the share comment from a worker Session pipeline_run, but not for a PR-origin ticket', async () => {
+    const service = fakeService({ async share() { return { ok: true, id: '42', url: share.url } } })
+    const stub = (trigger: Trigger) => {
+      const notify = vi.fn()
+      const host = {
+        engine: {}, store: {}, sessions: {}, resources: {},
+        github: { deployment: { github: { login: 'agent' } }, triggers: { get: (id: string) => id === trigger.id ? trigger : undefined }, notify },
+        pipeline: new PipelineClient(fakeCtx(service), () => settings()),
+        pipelineDefaults: () => settings().pipeline,
+        sendReplies: async () => {},
+      } as unknown as ExecutorToolsHost
+      const run = executorTools(host, ticket).find(item => item.name === 'pipeline_run')!
+      return { notify, run }
+    }
+    const issue = stub(issueTrigger())
+    await issue.run.execute({ pipeline: 'pl-1' }, new AbortController().signal)
+    expect(issue.notify).toHaveBeenCalledWith({
+      id: key('pipeline-share', 't-1', 'svc-run-1'),
+      channel: githubChannel(12, 'https://gitcode.com/acme/widgets/issues/12'),
+      text: `流水线名称：部署验证\n流水线运行ID：42\n运行链接：${share.url}`,
+      kind: 'notice', ticketId: 't-1',
+    })
+    const pull = stub({ ...issueTrigger(), meta: { number: 12, isPr: true, kind: 'pull' } })
+    await pull.run.execute({ pipeline: 'pl-1' }, new AbortController().signal)
+    expect(pull.notify).not.toHaveBeenCalled()
   })
 })
 

@@ -167,7 +167,7 @@ export class Runtime extends Service implements SourceHost {
         get deployment() { return setup.deployment }, configured: () => setup.configured(),
         get setupProblem() { return setup.problem }, get feishuProblem() { return setup.feishuProblem }, receive: trigger => passes.receive(trigger),
         // One pipeline client serves worker tools, management routes, and the Source's automatic PR verification alike.
-        pipeline: { config: () => store.settings().pipeline, run: (id, body) => pipeline.run(id, body), status: id => pipeline.status(id) } }
+        pipeline: { config: () => store.settings().pipeline, run: (id, body) => pipeline.run(id, body), status: id => pipeline.status(id), share: id => pipeline.share(id) } }
       this.toolHost = { context: ctx, engine, store, prompts, sessions, settings: this.settings, assessor, resources,
         get github() { return runtime.context({ kind: 'github', health: ['github'] }) },
         pipeline,

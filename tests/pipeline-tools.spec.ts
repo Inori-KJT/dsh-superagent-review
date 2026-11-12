@@ -86,6 +86,26 @@ describe('in-process service backend', () => {
     expect(result).toMatchObject({ available: true, text: 'tail' })
     expect(service.calls).toContain('log')
   })
+
+  it('resolves the share url against pipeline.baseUrl when the worktable returns a site-relative path', async () => {
+    const service = fakeService({ async share() { return { ok: true, id: '123', path: '/api/worktable/site/x/pipeline.html?run=123', url: '/api/worktable/site/x/pipeline.html?run=123' } } })
+    const client = new PipelineClient(fakeCtx(service), () => settings({ baseUrl: 'http://10.0.0.9:3051/' }))
+    await expect(client.share('svc-run-1')).resolves.toEqual({ id: '123', url: 'http://10.0.0.9:3051/api/worktable/site/x/pipeline.html?run=123' })
+  })
+
+  it('passes an absolute external share url through unchanged, and degrades to null for old worktables or failed lookups', async () => {
+    const absolute = fakeService({ async share() { return { ok: true, id: '7', path: '/x', url: 'http://1.95.87.43:30101/api/worktable/site/y/pipeline.html?run=7' } } })
+    const client = new PipelineClient(fakeCtx(absolute), () => settings())
+    await expect(client.share('r')).resolves.toEqual({ id: '7', url: 'http://1.95.87.43:30101/api/worktable/site/y/pipeline.html?run=7' })
+    // The service without a share method (older worktable): null, never an error.
+    const legacy = fakeService()
+    await expect(new PipelineClient(fakeCtx(legacy), () => settings()).share('r')).resolves.toBeNull()
+    // ok:false / a thrown error also degrade to null (share content is an optional enhancement).
+    const missing = fakeService({ async share() { return { ok: false } } })
+    await expect(new PipelineClient(fakeCtx(missing), () => settings()).share('r')).resolves.toBeNull()
+    const failing = fakeService({ async share() { throw new Error('boom') } })
+    await expect(new PipelineClient(fakeCtx(failing), () => settings()).share('r')).resolves.toBeNull()
+  })
 })
 
 describe('HTTP fallback backend', () => {
@@ -159,6 +179,23 @@ describe('HTTP fallback backend', () => {
     expect(fromHistory).toMatchObject({ state: 'finished', status: 'success', source: 'history', endedAt: 9 })
     const missing = await tool(client, 'pipeline_status')({ run_id: 'api-nope' }) as Record<string, unknown>
     expect(missing).toMatchObject({ state: 'missing' })
+  })
+
+  it('fetches share info over the HTTP fallback and resolves it against baseUrl', async () => {
+    const urls: string[] = []
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/auth/login')) return new Response(null, { status: 302, headers: { 'set-cookie': 'dsh_auth_x=tok; Path=/' } })
+      urls.push(url)
+      if (url.includes('/api/worktable/pipeline/share')) {
+        return jsonResponse(200, { ok: true, id: '42', path: '/api/worktable/site/z/pipeline.html?run=42', url: '/api/worktable/site/z/pipeline.html?run=42' })
+      }
+      return jsonResponse(200, {})
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const client = new PipelineClient(fakeCtx(undefined), () => settings({ auth: { username: 'bot', password: 'secret' } }))
+    await expect(client.share('api-42')).resolves.toEqual({ id: '42', url: 'http://127.0.0.1:3051/api/worktable/site/z/pipeline.html?run=42' })
+    expect(urls).toEqual(['http://127.0.0.1:3051/api/worktable/pipeline/share?runId=api-42'])
   })
 
   it('never surfaces the password in errors', async () => {

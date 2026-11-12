@@ -24,15 +24,17 @@ const pr = (number: number, sha = `abc${number}000000`, login = 'carol') => ({
 })
 const headlessPr = (number: number) => ({ number, html_url: `https://gitcode.com/acme/widgets/pull/${number}`, user: { login: 'carol' } })
 
-/** Builds a fake pipeline port whose config can be patched live and whose run/status calls are recorded. */
+/** Builds a fake pipeline port whose config can be patched live and whose run/status/share calls are recorded.
+ *  The share mock resolves null by default (no share content), matching a worktable without the share API. */
 function fakePort(configOverrides: Partial<ReturnType<PipelinePort['config']>> = {}) {
   const config = { prVerification: true, defaultPipeline: 'pl-1', defaultEnvironments: [] as string[], defaultStrategy: '',
     waitTimeoutSeconds: 600, ...configOverrides }
   const run = vi.fn(async (_pipelineId: string, _body?: Record<string, unknown>) =>
     ({ ok: true as const, accepted: true as const, runId: 'r1', pipelineId: 'pl-1', pipelineName: '部署验证' }))
   const status = vi.fn(async (_runId: string) => ({ state: 'finished', status: 'success' } as PipelineRunStatus))
-  const pipeline: PipelinePort = { config: () => ({ ...config }), run: (id, body) => run(id, body), status: id => status(id) }
-  return { pipeline, run, status, set: (patch: Partial<typeof config>) => Object.assign(config, patch) }
+  const share = vi.fn(async (_runId: string): Promise<{ id: string; url: string } | null> => null)
+  const pipeline: PipelinePort = { config: () => ({ ...config }), run: (id, body) => run(id, body), status: id => status(id), share: id => share(id) }
+  return { pipeline, run, status, share, set: (patch: Partial<typeof config>) => Object.assign(config, patch) }
 }
 
 function host(options: { store?: Store; pipeline?: PipelinePort; platform?: 'github' | 'gitcode'; source?: boolean } = {}) {
@@ -103,6 +105,56 @@ describe('github PR verification', () => {
     })
     // A settled run leaves the SHA baseline but no pending entry.
     expect(stateOf(h)).toEqual({ prs: { 7: 'abc7000000' }, runs: {} })
+  })
+
+  it('appends the execution record share content (name, record id, run link) to the result comment when available', async () => {
+    const p = fakePort()
+    p.share.mockResolvedValue({ id: '123', url: 'http://1.95.87.43:30101/api/worktable/site/%2Fsrv%2Fworktable%2Fprojects%2Fpipeline/pipeline.html?run=123' })
+    const h = host({ pipeline: p.pipeline })
+    stubGithub({ pulls: [] })
+    await pollPrVerification(h, round())
+    stubGithub({ pulls: [pr(7)] })
+    await pollPrVerification(h, round())
+    await vi.waitFor(() => expect(h.sent).toHaveLength(1))
+    expect(p.share).toHaveBeenCalledWith('r1')
+    expect(h.sent[0]).toEqual({
+      id: key('pr-verify', 'r1'), channel: githubChannel(7, pr(7).html_url), kind: 'notice',
+      text: '流水线验证通过：「部署验证」（运行 r1，head abc7000）。\n流水线名称：部署验证\n流水线运行ID：123\n运行链接：http://1.95.87.43:30101/api/worktable/site/%2Fsrv%2Fworktable%2Fprojects%2Fpipeline/pipeline.html?run=123',
+    })
+  })
+
+  it('posts the plain result comment when the share lookup fails, logging the failure', async () => {
+    const p = fakePort()
+    p.share.mockRejectedValue(new Error('share endpoint 500'))
+    const h = host({ pipeline: p.pipeline })
+    const logs: string[] = []
+    stubGithub({ pulls: [] })
+    await pollPrVerification(h, round())
+    stubGithub({ pulls: [pr(7)] })
+    await pollPrVerification(h, round(), text => logs.push(text))
+    await vi.waitFor(() => expect(h.sent).toHaveLength(1))
+    expect(h.sent[0]).toMatchObject({ text: '流水线验证通过：「部署验证」（运行 r1，head abc7000）。' })
+    expect(logs).toEqual([expect.stringContaining('pipeline share of run r1 failed')])
+  })
+
+  it('appends the share content to failure comments too, and never looks it up for missing runs', async () => {
+    const p = fakePort()
+    p.share.mockResolvedValue({ id: '45', url: 'http://dsh.local:3051/api/worktable/site/x/pipeline.html?run=45' })
+    p.status.mockResolvedValue({ state: 'finished', status: 'failed', stages: [{ stage: '构建', status: 'failed' }] } as PipelineRunStatus)
+    const h = host({ pipeline: p.pipeline })
+    stubGithub({ pulls: [] })
+    await pollPrVerification(h, round())
+    stubGithub({ pulls: [pr(7)] })
+    await pollPrVerification(h, round())
+    await vi.waitFor(() => expect(h.sent).toHaveLength(1))
+    expect(h.sent[0]!.text).toBe('流水线验证失败：「部署验证」（运行 r1，head abc7000）。失败阶段：构建。\n流水线名称：部署验证\n流水线运行ID：45\n运行链接：http://dsh.local:3051/api/worktable/site/x/pipeline.html?run=45')
+    // A missing run posts its comment without any share lookup.
+    p.status.mockResolvedValue({ state: 'missing' } as PipelineRunStatus)
+    p.share.mockClear()
+    await waitForPrRun(h, runOf(8, 'sha-8'))
+    await vi.waitFor(() => expect(h.sent).toHaveLength(2))
+    expect(p.share).not.toHaveBeenCalled()
+    expect(h.sent[1]).toMatchObject({ id: key('pr-verify-missing', 'r1') })
   })
 
   it('carries the default nodes and strategy in the run body when configured', async () => {

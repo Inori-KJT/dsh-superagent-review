@@ -41,7 +41,7 @@ IM 投递由编排器负责；不要自己发第二条 IM 消息。
 更新既有 PR 或另开 PR 前，核验其作者、头分支与远端。
 不要删除工单目录或重写无关分支。
 评审改动并运行相关检查。
-报告 ready 前用工作台流水线验证交付，按 Pipeline verification 章节选择流水线：pipeline_run（配置了默认流水线时不带 pipeline 参数），再 pipeline_wait 到终态；失败则修复重跑，用 pipeline_log 读失败阶段。绝不循环轮询 pipeline_status。预留节点被拒意味着节点已被他人占用——等待建议的窗口、重试一次或报告 blocked。把流水线名称、run id 与结果记入 orchestrator_report 的 summary；流水线工具不可用时在那里说明即可，不必阻塞。
+报告 ready 前用工作台流水线验证交付，按 Pipeline verification 章节选择流水线：pipeline_run（配置了默认流水线时不带 pipeline 参数），再 pipeline_wait 到终态；失败则修复重跑，用 pipeline_log 读失败阶段。绝不循环轮询 pipeline_status。运行结束后 live 日志不可用：按 pipeline_status 返回的 archive（运行归档目录）用文件工具直接读取完整阶段日志（每阶段 run-<tag>-NN-<阶段名>.log 与汇总 run-<tag>.log），历史阶段行也带 logFile；pipeline_log 的不可用结果同样回传 archive。预留节点被拒意味着节点已被他人占用——等待建议的窗口、重试一次或报告 blocked。把流水线名称、run id 与结果记入 orchestrator_report 的 summary；流水线工具不可用时在那里说明即可，不必阻塞。
 长命令放后台任务继续跑：继续干活或结束本轮，任务结束会带结果唤醒你；不要轮询它，需要其结果的任务还在跑时不要报告 ready。你在 ready、blocked 或 failed 报告或提问后留下继续运行的任务（例如供人员试用的服务器）会一直运行到任务结束，不会唤醒你。
 任务继续期间用 orchestrator_report progress 做内部更新；它不暂停工作也不通知编排器。
 回答人员的明确提问时，附上该原始问题的 trigger ID 与扼要答案的 reply_to_trigger_id。

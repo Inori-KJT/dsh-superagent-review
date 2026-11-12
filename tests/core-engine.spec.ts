@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Engine, MemoryRepositories, UserError, followupOwners, key, runningAssignment, ticketOutcome, ticketStage,
-  waitsForPerson } from '../src/core/index.ts'
+  waitsForPerson, ticketRuntime } from '../src/core/index.ts'
 import type { Assessor, Assignment, Candidate, EngineOptions, Executor, OutboundMessage, Outcome, Policy, Ticket, Trigger } from '../src/core/index.ts'
 
 const member = { source: 'chat', id: 'alice' }
@@ -1617,5 +1617,88 @@ describe('ignores from the card', () => {
     // Accepting an inferred candidate still takes an assessment's matched rules.
     h.engine.receive(trigger('5', { actor: guest })); h.engine.reevaluate('5'); h.pump()
     expect(() => h.engine.decide('5', { kind: 'accept', title: 'Fix', scope: 'small', reason: 'chat' })).toThrow(new UserError('notExplicit'))
+  })
+})
+
+
+describe('worker runtime', () => {
+  it('counts actual turns across idle follow-ups and retries, and freezes on stop', () => {
+    const h = harness()
+    const { ticketId } = accepted(h) as { ticketId: string }
+    const current = () => h.repo.tickets.get(ticketId)!
+    const first = current().assignments[0]!.id
+    h.tick(30) // queued/session preparation is not active agent time
+    expect(ticketRuntime(current())?.elapsedMs).toBe(0)
+    h.engine.workerActivity(ticketId, first, true)
+    h.tick(12)
+    h.engine.workerActivity(ticketId, first, true) // duplicate running is idempotent
+    h.tick(8)
+    h.engine.workerActivity(ticketId, first, false)
+    h.engine.workerActivity(ticketId, first, false) // duplicate idle is idempotent
+    expect(current().assignments[0]!.runtime).toEqual({ elapsedMs: 20_000 })
+    h.tick(3600)
+    h.engine.workerActivity(ticketId, first, true)
+    h.tick(5)
+    h.engine.workerActivity(ticketId, first, false)
+    expect(ticketRuntime(current())).toMatchObject({ elapsedMs: 25_000, active: false, incomplete: false })
+    h.engine.report(ticketId, { state: 'failed', summary: 'retry requested' })
+    h.engine.retryTicket(ticketId)
+    h.settle()
+    const second = current().assignments.at(-1)!.id
+    h.engine.workerActivity(ticketId, second, true)
+    h.tick(7)
+    h.engine.stopTicket(ticketId)
+    expect(ticketRuntime(current())).toMatchObject({ elapsedMs: 32_000, active: false })
+    h.tick(100)
+    h.engine.workerActivity(ticketId, second, false)
+    expect(ticketRuntime(current())?.elapsedMs).toBe(32_000)
+  })
+
+  it('continues the total when an ended ticket resumes on its source thread', () => {
+    const h = harness()
+    const { ticketId } = accepted(h) as { ticketId: string }
+    const get = () => h.repo.tickets.get(ticketId)!
+    h.engine.workerActivity(ticketId, get().assignments[0]!.id, true)
+    h.tick(10)
+    h.engine.report(ticketId, { state: 'ready', summary: 'done' })
+    h.tick(600)
+    h.engine.receive(trigger('2'))
+    h.settle()
+    expect(get().assignments).toHaveLength(2)
+    h.engine.workerActivity(ticketId, get().assignments[1]!.id, true)
+    h.tick(4)
+    h.engine.report(ticketId, { state: 'ready', summary: 'follow-up done' })
+    expect(ticketRuntime(get())).toMatchObject({ elapsedMs: 14_000, active: false })
+  })
+
+  it('does not count host downtime when recovering an unclosed clock', () => {
+    const h = harness()
+    const { ticketId } = accepted(h) as { ticketId: string }
+    const get = () => h.repo.tickets.get(ticketId)!
+    const first = get().assignments[0]!.id
+    h.engine.workerActivity(ticketId, first, true)
+    h.tick(9)
+    h.engine.report(ticketId, { state: 'progress', summary: 'last durable observation' })
+    h.tick(1000)
+    // Startup may touch the ticket before executor recovery; that is no worker observation.
+    const touched = get()
+    touched.updatedAt = new Date(Date.parse(touched.updatedAt) + 1000_000).toISOString()
+    h.repo.tickets.save(touched)
+    h.engine.assignmentInterrupted(ticketId, first)
+    expect(ticketRuntime(get())).toMatchObject({ elapsedMs: 9000, active: false, incomplete: true })
+  })
+
+  it('marks historical gaps instead of inventing runtime, and tolerates a backwards clock', () => {
+    const h = harness()
+    const { ticketId } = accepted(h) as { ticketId: string }
+    const ticket = h.repo.tickets.get(ticketId)!
+    const assignment = ticket.assignments[0]!
+    delete assignment.runtime
+    h.repo.tickets.save(ticket)
+    expect(ticketRuntime(ticket)).toBeUndefined()
+    h.engine.workerActivity(ticketId, assignment.id, true)
+    h.tick(-3)
+    h.engine.workerActivity(ticketId, assignment.id, false)
+    expect(ticketRuntime(h.repo.tickets.get(ticketId)!)).toMatchObject({ elapsedMs: 0, incomplete: true })
   })
 })

@@ -204,7 +204,7 @@ That context supplies deployment and commands, setup readiness (`ready`, `config
 
 Transient provider and network failures get three retries. Launches use effect backoff; failed turns receive continuation messages after 15, 30 and 60 seconds. `inputMessage` renders each Input from current Ticket state, and `mandateInstructions` adds the matched-rule limits for inferred work.
 
-`install` subscribes to Session events; `dispose` unsubscribes. A turn end normally reports waiting, except after readiness or while human action is required. Errors report failed. At startup, `resume` reports interrupted Assignments through `assignmentInterrupted` and requeues pending launches that do not wait for a person, oldest Ticket first.
+`install` subscribes to Session events; agent running/idle events persist active-turn runtime per Assignment. Ticket projections sum it across retries and resumptions, excluding queued/idle time. Stops and clean shutdown freeze clocks. Unexpected restart recovery excludes unobserved downtime and marks the total incomplete; legacy records without clocks have unknown runtime. `dispose` unsubscribes. A turn end normally reports waiting, except after readiness or while human action is required. Errors report failed. At startup, `resume` reports interrupted Assignments through `assignmentInterrupted` and requeues pending launches that do not wait for a person, oldest Ticket first.
 
 ### MasterAssessor
 
@@ -430,6 +430,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/health.spec.ts` | One health entry per part, each cleared by its own next success |
 | `tests/delivery.spec.ts` | `AgentDelivery` |
 | `tests/retry-health.spec.ts`, `tests/role-models.spec.ts` | Model budget retries, and the models of the two roles |
+| `tests/runtime-browser.spec.ts` | Opt-in Chromium check against the built client and isolated Runtime/SQLite/API: active, idle, resumed, stopped runtime, detail and mobile rendering |
 | `tests/runtime.spec.ts` | The whole application on a simulated DeepSeek Harness host, through tools and HTTP |
 | `tests/tools.spec.ts` | The Sessions' tools: what `orchestrator_read` reads for each role, and the shapes and checks of the other main Session tools |
 | `tests/pipeline-tools.spec.ts` | The pipeline verification tools on both backends (in-process service, HTTP fallback with login/token cache/401 re-login), unavailability, `pipeline_wait` terminal/timeout/abort, the default-pipeline resolution of `pipeline_run` with its default nodes and strategy, the node list (in-process method, HTTP fallback, credential sanitization), whole-definition read/save on both backends (name resolution, run-account attribution, legacy-service errors, `basePipeline` on replace), the accepted-run share observer (resolved/absent/failed share content, an observer that throws), the share text and the Issue comment it builds (Issue-only, PR and Feishu conversations skipped, worker `pipeline_run` wired to it), the verification gate that registers no tools, and the pipeline settings guard |

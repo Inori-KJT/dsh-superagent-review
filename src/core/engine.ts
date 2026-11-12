@@ -174,6 +174,10 @@ export class Engine {
   assignmentStarted(ticketId: string, assignmentId: string): void {
     this.repo.atomic(() => { this.assignments.started(ticketId, assignmentId) })
   }
+  /** The worker entered or left an active agent turn; idle waiting does not count as runtime. */
+  workerActivity(ticketId: string, assignmentId: string, active: boolean): void {
+    this.repo.atomic(() => { this.assignments.activity(ticketId, assignmentId, active) })
+  }
   /**
    * The Executor's fact that Inputs reached the Assignment that runs the ticket, which clears a failed delivery. A fact about
    * an Assignment that no longer runs is dropped. Its worker reads each once its Session takes it into a step (`inputsRead`).
@@ -266,5 +270,5 @@ export type EngineForPeople = Pick<Engine, 'stopTicket' | 'retryTicket' | 'reeva
 /** What Settings tells the Engine. */
 export type EngineForSettings = Pick<Engine, 'policyChanged'>
 /** What the Executor tells the Engine, and what its workers ask of it. */
-export type EngineForExecutor = Pick<Engine, 'assignmentStarted' | 'inputsDelivered' | 'inputsRead' | 'turnEnded' | 'deliveryFailed'
+export type EngineForExecutor = Pick<Engine, 'assignmentStarted' | 'workerActivity' | 'inputsDelivered' | 'inputsRead' | 'turnEnded' | 'deliveryFailed'
   | 'assignmentInterrupted' | 'report' | 'markUnrelated' | 'handback' | 'followForContext' | 'reply'>

@@ -230,6 +230,28 @@ export interface Assignment {
    * into a step before, the worker read.
    */
   idleAt?: string
+  /** Durable active-turn time; absent on records written before runtime tracking. */
+  runtime?: { elapsedMs: number; activeSince?: string; incomplete?: true }
+}
+
+/** Stop an active clock once; duplicate idle/end notifications cannot count a turn twice. */
+export function stopRuntime(assignment: Assignment, at: string): void {
+  const clock = assignment.runtime
+  if (!clock?.activeSince) return
+  clock.elapsedMs += Math.max(0, Date.parse(at) - Date.parse(clock.activeSince))
+  delete clock.activeSince
+}
+
+/** Active worker time across acceptance, retries and resumptions; legacy gaps are explicitly incomplete. */
+export function ticketRuntime(ticket: Pick<Ticket, 'assignments'>) {
+  const recorded = ticket.assignments.filter(item => item.runtime)
+  if (!recorded.length && ticket.assignments.some(item => item.startedAt)) return undefined
+  const sampledAt = new Date().toISOString()
+  const elapsedMs = recorded.reduce((total, item) => total + item.runtime!.elapsedMs
+    + (item.runtime!.activeSince ? Math.max(0, Date.parse(sampledAt) - Date.parse(item.runtime!.activeSince)) : 0), 0)
+  const active = recorded.some(item => !!item.runtime!.activeSince)
+  return { elapsedMs, active, ...(active ? { sampledAt } : {}),
+    incomplete: ticket.assignments.some(item => !!item.runtime?.incomplete || !!item.startedAt && !item.runtime) }
 }
 
 export type TicketInput =

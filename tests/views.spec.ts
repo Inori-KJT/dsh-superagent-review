@@ -328,3 +328,17 @@ it('reads each ticket a page\'s follow-ups reached once, and nothing for a messa
   expect(followupOwners(store.triggers.get('f3')!, records)).toEqual([])
   expect([records.tickets.get, records.threads.get].map(read => read.mock.calls.length)).toEqual([0, 0])
 })
+
+
+it('projects persisted runtime after reopening the database without counting idle ticket age', () => {
+  live('runtime')
+  const ticket = store.tickets.get('runtime')!
+  ticket.assignments = [
+    { id: 'first', state: 'ended', createdAt: at, startedAt: at, runtime: { elapsedMs: 12_000 } },
+    { id: 'followup', state: 'running', createdAt: at, startedAt: at, runtime: { elapsedMs: 8000 } },
+  ]
+  store.tickets.save(ticket)
+  store.close()
+  store = new Store(join(directory, 'orchestrator.sqlite'))
+  expect(ticketSummary(store.tickets.get('runtime')!).runtime).toEqual({ elapsedMs: 20_000, active: false, incomplete: false })
+})

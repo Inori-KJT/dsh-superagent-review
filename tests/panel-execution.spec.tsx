@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The Execution status, a Ticket, and the Execution settings.
 import { act } from 'react'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { en, zh } from '../src/client/locales.ts'
 import { usePanel, mount, remount, all, find, tab, click, type, text, field, at } from './fixtures/panel.tsx'
 import { MEMBER, server, ticketSummary, threadSummary } from './fixtures/panel-server.ts'
@@ -221,4 +221,44 @@ it('sends one stop for a double click on Confirm', async () => {
   const confirm = find(zh.confirm)
   await act(async () => { confirm.click(); confirm.click() })
   expect(server.requests.filter(request => request.path === 'tickets/t1/stop')).toHaveLength(1)
+})
+
+
+it('shows runtime on every ticket row and detail, with explicit legacy and partial values in both languages', async () => {
+  server.tickets.open = [
+    ticketSummary({ runtime: { elapsedMs: 3_661_000, active: false, incomplete: false } }),
+    ticketSummary({ id: 't2', title: '旧记录', runtime: undefined }),
+    ticketSummary({ id: 't3', title: '部分计时', runtime: { elapsedMs: 5000, active: false, incomplete: true } }),
+  ]
+  server.ticketDetails.t1!.runtime = server.tickets.open[0]!.runtime
+  await mount()
+  await click(zh['tab.execution'])
+  expect(all('.dt-agent-runtime').map(item => item.textContent)).toEqual([
+    'Agent 运行时间：01:01:01', 'Agent 运行时间：—', 'Agent 运行时间：≥ 00:00:05',
+  ])
+  expect(all('.dt-agent-runtime')[1]!.title).toBe(zh.agentRuntimeUnknown)
+  await click('修复回归')
+  expect(document.querySelector('.dt-agent-runtime')?.textContent).toBe('01:01:01')
+  at({ page: 'execution', query: {} })
+  await remount(en)
+  expect(text()).toContain('Agent runtime: 01:01:01')
+})
+
+it('ticks an active runtime between polls and freezes after an idle response', async () => {
+  at({ page: 'execution', query: {} })
+  server.tickets.open = [ticketSummary({ runtime: { elapsedMs: 2000, active: true, incomplete: false,
+    sampledAt: '2026-11-13T00:00:00Z' } })]
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] })
+  try {
+    await mount()
+    await act(async () => { await vi.advanceTimersByTimeAsync(2100) })
+    expect(document.querySelector('.dt-agent-runtime')?.textContent).toBe('Agent 运行时间：00:00:04')
+  } finally { vi.useRealTimers() }
+  server.tickets.open[0]!.runtime = { elapsedMs: 4000, active: false, incomplete: false }
+  await remount()
+  vi.useFakeTimers()
+  try {
+    await act(async () => { await vi.advanceTimersByTimeAsync(2100) })
+    expect(document.querySelector('.dt-agent-runtime')?.textContent).toBe('Agent 运行时间：00:00:04')
+  } finally { vi.useRealTimers() }
 })

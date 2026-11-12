@@ -1,5 +1,6 @@
 /** Context-aware shared UI widgets: page/section headers, timestamps, Markdown rendering, and confirmation actions. */
-import { Fragment, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import type { TicketRow } from './api.ts'
 import type { SetupProblem } from '../setup.ts'
 import { Button, Icon, InfoTip, Modal, StateDot, type DotState, type IconName } from './controls.tsx'
 import { inlines, linkify, markdownBlocks, type Inline } from './markdown.ts'
@@ -8,6 +9,25 @@ import { settingsRoute, type SettingsGroup } from './route.ts'
 import { errorText, fullTime, readableMarkers, setupText, when } from './text.ts'
 
 const external = { target: '_blank', rel: 'noopener noreferrer' } as const
+
+/** Display persisted active time, ticking between API polls without depending on client/server clock alignment. */
+export function AgentRuntime({ runtime, label = true }: { runtime: TicketRow['runtime']; label?: boolean }) {
+  const { t } = usePanel()
+  const [extra, setExtra] = useState(0)
+  useEffect(() => {
+    setExtra(0)
+    if (!runtime?.active) return
+    const started = performance.now()
+    const timer = setInterval(() => setExtra(performance.now() - started), 1000)
+    return () => clearInterval(timer)
+  }, [runtime?.elapsedMs, runtime?.sampledAt, runtime?.active])
+  const seconds = Math.floor(((runtime?.elapsedMs ?? 0) + (runtime?.active ? extra : 0)) / 1000)
+  const time = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map(value => String(value).padStart(2, '0')).join(':')
+  const value = runtime ? `${runtime.incomplete ? '≥ ' : ''}${time}` : '—'
+  return <span className="dt-agent-runtime" title={t(runtime ? runtime.incomplete ? 'agentRuntimePartial' : 'agentRuntimeHint'
+    : 'agentRuntimeUnknown')}>{label && <>{t('agentRuntime')}{t('labelSeparator')}</>}{value}</span>
+}
 
 export function When({ at }: { at: string | undefined }) {
   const { t } = usePanel()

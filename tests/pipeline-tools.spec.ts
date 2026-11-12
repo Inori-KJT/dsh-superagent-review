@@ -640,29 +640,54 @@ describe('pipeline_get and pipeline_save', () => {
 it('executes the skill examples through the real tool schemas and a stateful pipeline service', async () => {
   const document = readFileSync(new URL('../skills/dsh-superagent-pipeline/SKILL.md', import.meta.url), 'utf8')
   const examples = [...document.matchAll(/^(pipeline_[a-z]+)\((\{.*\})\)$/gm)].map(([, name, json]) => ({ name: name!,
-    args: JSON.parse(json!.replaceAll('<唯一后缀>', 'test').replaceAll('<返回的 runId>', 'svc-run-1')
-      .replaceAll('<stages 中的 id>', 's1')) }))
+    json: json! }))
   let saved: Record<string, unknown> | undefined
+  let runId = ''
+  let statusReads = 0
+  const submitted: string[] = []
+  const archive = '/archive/run-1'
+  const logFile = `${archive}/smoke.log`
   const service = fakeService({
-    async list() { return [{ id: 'ci-smoke', name: 'CI', stageCount: 1, defaults: {} },
-      ...(saved ? [{ id: String(saved.id), name: String(saved.name), stageCount: 1, defaults: {} }] : [])] },
-    async get(id) { return id === saved?.id ? saved : { id, name: 'CI', stages: [{ id: 's1', name: '测试', kind: 'simulate' }] } },
+    async list() { return saved ? [{ id: String(saved.id), name: String(saved.name), stageCount: 1, defaults: {} }] : [] },
+    async get(id) { return id === saved?.id ? saved! : null },
     async save(definition) { saved = structuredClone(definition); return { ok: true, created: true, pipeline: saved } },
-    async status() { return { state: 'finished', status: 'success', source: 'history', archive: '/archive/run-1',
-      stages: [{ id: 's1', stage: '测试', status: 'success', logFile: '/archive/run-1/test.log' }] } },
-    async log() { return null },
+    async run(id, body) {
+      expect(id).toBe(saved?.id)
+      expect(body).toEqual({ environmentIds: [], presets: [] })
+      submitted.push(id)
+      return { ok: true, accepted: true, runId: 'returned-run-id', pipelineId: id, pipelineName: String(saved?.name) }
+    },
+    async status(id) {
+      expect(id).toBe(runId)
+      statusReads++
+      if (statusReads === 1) return { state: 'queued', source: 'live' }
+      if (statusReads === 2) return { state: 'running', source: 'live', stages: [{ id: 'smoke', stage: '编排冒烟', status: 'running' }] }
+      return { state: 'finished', status: 'success', source: 'history', archive,
+        stages: [{ stage: '编排冒烟', status: 'success', logFile }] }
+    },
+    async log(id, stage, opts) {
+      expect(id).toBe(runId)
+      expect(stage).toBe(statusReads === 2 ? 'smoke' : '编排冒烟')
+      expect(opts?.tailLines).toBe(200)
+      return statusReads === 2 ? { text: 'running log', baseLen: 0, endLen: 11, truncated: false, revision: 1 } : null
+    },
   })
   const client = new PipelineClient(fakeCtx(service), () => settings())
   const tools = pipelineTools(client, defaults)
-  const results = new Map<string, unknown>()
+  const results = new Map<string, unknown[]>()
   for (const example of examples) {
     const definition = tools.find(item => item.name === example.name)!
     expect(definition).toBeDefined()
-    results.set(example.name, await definition.execute(definition.schema.parse(example.args), new AbortController().signal))
+    const args = JSON.parse(example.json.replaceAll('<runId>', runId))
+    const result = await definition.execute(definition.schema.parse(args), new AbortController().signal)
+    if (example.name === 'pipeline_run') runId = (result as PipelineRun).runId
+    results.set(example.name, [...results.get(example.name) ?? [], result])
   }
-  expect(results.get('pipeline_wait')).toMatchObject({ state: 'finished', status: 'success' })
-  expect(results.get('pipeline_get')).toMatchObject({ pipeline: saved })
-  expect(results.get('pipeline_log')).toMatchObject({ available: false, archive: '/archive/run-1', logFile: '/archive/run-1/test.log' })
+  expect([...results.keys()].sort()).toEqual(tools.map(item => item.name).sort())
+  expect(results.get('pipeline_wait')).toMatchObject([{ state: 'finished', status: 'success' }])
+  expect(results.get('pipeline_get')).toMatchObject([{ pipeline: saved }])
+  expect(results.get('pipeline_status')).toMatchObject([{ state: 'queued' }, { state: 'finished', status: 'success' }])
+  expect(results.get('pipeline_log')).toMatchObject([{ available: true, text: 'running log' }, { available: false, archive, logFile }])
   expect(saved?.stages).toEqual([expect.objectContaining({ id: 'smoke', kind: 'simulate' })])
-  expect(service.calls.filter(call => call.startsWith('run:'))).toHaveLength(1)
+  expect(submitted).toEqual([saved?.id])
 })

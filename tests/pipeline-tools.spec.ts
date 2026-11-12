@@ -112,6 +112,24 @@ describe('in-process service backend', () => {
     const failing = fakeService({ async share() { throw new Error('boom') } })
     await expect(new PipelineClient(fakeCtx(failing), () => settings()).share('r')).resolves.toBeNull()
   })
+
+  it('returns the run archive directory in status and in the unavailable log result', async () => {
+    const service = fakeService({
+      async status() {
+        return {
+          state: 'finished', status: 'failure', source: 'history', archive: '/arc/run-1',
+          stages: [{ stage: '测试', status: 'failed', logFile: '/arc/run-1/run-1-01-测试.log' }],
+        }
+      },
+      async log() { return null },
+    })
+    const client = new PipelineClient(fakeCtx(service), () => settings())
+    const status = await tool(client, 'pipeline_status')({ run_id: 'svc-run-1' }) as Record<string, unknown>
+    expect(status).toMatchObject({ state: 'finished', archive: '/arc/run-1' })
+    const log = await tool(client, 'pipeline_log')({ run_id: 'svc-run-1', stage: '测试' }) as Record<string, unknown>
+    expect(log).toMatchObject({ available: false, archive: '/arc/run-1', logFile: '/arc/run-1/run-1-01-测试.log' })
+    expect(String(log.hint)).toContain('archive')
+  })
 })
 
 describe('HTTP fallback backend', () => {
@@ -170,19 +188,20 @@ describe('HTTP fallback backend', () => {
       const url = String(input)
       if (url.endsWith('/auth/login')) return new Response(null, { status: 302, headers: { 'set-cookie': 'dsh_auth_x=tok; Path=/' } })
       if (url.includes('/api/worktable/pipeline/queue')) {
-        return jsonResponse(200, { server: { runs: [], queue: [], finished: [{ id: 'api-9', pipelineId: 'pl-1', pipelineName: '部署验证', by: 'bot', source: 'api', status: 'failure', dur: 3, startedAt: 1, endedAt: 4, stages: [{ stage: '检查', status: 'success', dur: 1 }] }] } })
+        return jsonResponse(200, { server: { runs: [], queue: [], finished: [{ id: 'api-9', pipelineId: 'pl-1', pipelineName: '部署验证', by: 'bot', source: 'api', status: 'failure', dur: 3, startedAt: 1, endedAt: 4, archive: '/arc/api-9', stages: [{ stage: '检查', status: 'success', dur: 1 }] }] } })
       }
       if (url.endsWith('/api/worktable/pipeline')) {
-        return jsonResponse(200, { config: { pipelines: [{ id: 'pl-1', name: '部署验证', stages: [{}], defaults: {} }] }, history: [{ runId: 'api-old', pipeline: '部署验证', status: 'success', ts: 9, logs: [] }] })
+        return jsonResponse(200, { config: { pipelines: [{ id: 'pl-1', name: '部署验证', stages: [{}], defaults: {} }] }, history: [{ runId: 'api-old', pipeline: '部署验证', status: 'success', ts: 9, archive: '/arc/api-old', logs: [{ stage: '检查', status: 'success', dur: 1, logFile: '/arc/api-old/run-1-01-检查.log' }] }] })
       }
       return jsonResponse(200, {})
     })
     vi.stubGlobal('fetch', fetchMock)
     const client = new PipelineClient(fakeCtx(undefined), () => settings({ auth: { username: 'bot', password: 'secret' } }))
     const finished = await tool(client, 'pipeline_status')({ run_id: 'api-9' }) as Record<string, unknown>
-    expect(finished).toMatchObject({ state: 'finished', status: 'failure', source: 'live' })
+    expect(finished).toMatchObject({ state: 'finished', status: 'failure', source: 'live', archive: '/arc/api-9' })
     const fromHistory = await tool(client, 'pipeline_status')({ run_id: 'api-old' }) as Record<string, unknown>
-    expect(fromHistory).toMatchObject({ state: 'finished', status: 'success', source: 'history', endedAt: 9 })
+    expect(fromHistory).toMatchObject({ state: 'finished', status: 'success', source: 'history', endedAt: 9, archive: '/arc/api-old' })
+    expect((fromHistory.stages as Array<Record<string, unknown>>)[0]).toMatchObject({ logFile: '/arc/api-old/run-1-01-检查.log' })
     const missing = await tool(client, 'pipeline_status')({ run_id: 'api-nope' }) as Record<string, unknown>
     expect(missing).toMatchObject({ state: 'missing' })
   })
@@ -243,11 +262,11 @@ describe('unavailability and pipeline_wait', () => {
   })
 
   it('pipeline_wait returns timeout:true without sleeping past a short cap', async () => {
-    const service = fakeService({ async status() { return { state: 'queued', source: 'live' } } })
+    const service = fakeService({ async status() { return { state: 'queued', source: 'live', archive: '/arc/queued' } } })
     const client = new PipelineClient(fakeCtx(service), () => settings())
     const started = Date.now()
     const result = await tool(client, 'pipeline_wait')({ run_id: 'svc-run-1', timeout_seconds: 1 }) as Record<string, unknown>
-    expect(result).toMatchObject({ timeout: true, state: 'queued' })
+    expect(result).toMatchObject({ timeout: true, state: 'queued', archive: '/arc/queued' })
     expect(Date.now() - started).toBeLessThan(1_500)
   })
 

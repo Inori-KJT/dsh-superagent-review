@@ -16,11 +16,15 @@ export interface PipelineStatus {
   pipelineId?: string
   pipelineName?: string
   by?: string
-  stages?: Array<{ id?: string; stage: string; status: string; dur?: unknown }>
+  stages?: Array<{ id?: string; stage: string; status: string; dur?: unknown; logFile?: string }>
   startedAt?: number
   endedAt?: number
   queuedAt?: number
   source: 'live' | 'history'
+  /** The run's archive directory (per-stage `run-<tag>-NN-<stage>.log` task logs, the `run-<tag>.log`
+   *  summary and `run-<tag>.profile.json`); absent when the run has no archive directory. Stage rows of
+   *  a finished run read from history also carry `logFile`, the absolute path of their archived log. */
+  archive?: string
 }
 /** A run the worktable accepted into its execution queue. */
 export interface PipelineRun { ok: true; accepted: true; runId: string; pipelineId: string; pipelineName: string }
@@ -65,6 +69,13 @@ function statusOf(error: unknown): number | undefined {
 }
 function codeOf(error: unknown): string | undefined {
   return error && typeof error === 'object' && typeof (error as StatusError).code === 'string' ? (error as StatusError).code : undefined
+}
+
+/** The run archive directory a queue-snapshot or history entry carries (`archive`), absent when the run has none.
+ *  Both backends expose the same non-sensitive metadata, so live (including the finished ring) and history rows
+ *  all let the model locate the archived stage logs after the live log window is gone. */
+function archiveOf(entry: any): { archive?: string } {
+  return entry && typeof entry.archive === 'string' && entry.archive ? { archive: entry.archive } : {}
 }
 
 /** HTTP fallback backend for the worktable web API (dsh-auth-gate password mode).
@@ -201,11 +212,11 @@ class HttpPipelineBackend implements WorktablePipelineService {
     const snap = await this.json(await this.request('/api/worktable/pipeline/queue', { method: 'GET' }), 'Pipeline status')
     const server = snap && snap.server && typeof snap.server === 'object' ? snap.server : {}
     const runEntry = (Array.isArray(server.runs) ? server.runs : []).find((e: any) => e && String(e.id) === id)
-    if (runEntry) return { state: 'running', source: 'live', pipelineId: runEntry.pipelineId, pipelineName: runEntry.pipelineName, by: runEntry.by, startedAt: Number(runEntry.startedAt) || undefined, stages: stageRows(runEntry) }
+    if (runEntry) return { state: 'running', source: 'live', pipelineId: runEntry.pipelineId, pipelineName: runEntry.pipelineName, by: runEntry.by, startedAt: Number(runEntry.startedAt) || undefined, stages: stageRows(runEntry), ...archiveOf(runEntry) }
     const queuedEntry = (Array.isArray(server.queue) ? server.queue : []).find((e: any) => e && String(e.id) === id)
-    if (queuedEntry) return { state: 'queued', source: 'live', pipelineId: queuedEntry.pipelineId, pipelineName: queuedEntry.pipelineName, by: queuedEntry.by, queuedAt: Number(queuedEntry.queuedAt) || undefined, stages: stageRows(queuedEntry) }
+    if (queuedEntry) return { state: 'queued', source: 'live', pipelineId: queuedEntry.pipelineId, pipelineName: queuedEntry.pipelineName, by: queuedEntry.by, queuedAt: Number(queuedEntry.queuedAt) || undefined, stages: stageRows(queuedEntry), ...archiveOf(queuedEntry) }
     const finEntry = (Array.isArray(server.finished) ? server.finished : []).find((e: any) => e && String(e.id) === id)
-    if (finEntry) return { state: 'finished', source: 'live', status: finEntry.status, pipelineId: finEntry.pipelineId, pipelineName: finEntry.pipelineName, by: finEntry.by, startedAt: Number(finEntry.startedAt) || undefined, endedAt: Number(finEntry.endedAt) || undefined, stages: Array.isArray(finEntry.stages) ? finEntry.stages : [] }
+    if (finEntry) return { state: 'finished', source: 'live', status: finEntry.status, pipelineId: finEntry.pipelineId, pipelineName: finEntry.pipelineName, by: finEntry.by, startedAt: Number(finEntry.startedAt) || undefined, endedAt: Number(finEntry.endedAt) || undefined, stages: Array.isArray(finEntry.stages) ? finEntry.stages : [], ...archiveOf(finEntry) }
     /* finished 环形缓冲只保留 120s：回退全量配置的 history（响应体大，只扫最近 100 条）。 */
     const store = await this.json(await this.request('/api/worktable/pipeline', { method: 'GET' }), 'Pipeline status')
     const history = store && Array.isArray(store.history) ? store.history : []
@@ -215,7 +226,11 @@ class HttpPipelineBackend implements WorktablePipelineService {
         state: 'finished', source: 'history', status: normalizeStatus(rec.status),
         pipelineId: String(rec.pipelineId || ''), pipelineName: String(rec.pipeline || ''), by: String(rec.by || ''),
         endedAt: Number(rec.ts) || undefined,
-        stages: Array.isArray(rec.logs) ? rec.logs.map((l: any) => ({ stage: String(l && l.stage || ''), status: normalizeStatus(l && l.status), dur: l && l.dur })) : undefined,
+        stages: Array.isArray(rec.logs) ? rec.logs.map((l: any) => ({
+          stage: String(l && l.stage || ''), status: normalizeStatus(l && l.status), dur: l && l.dur,
+          ...(l && typeof l.logFile === 'string' && l.logFile ? { logFile: l.logFile } : {}),
+        })) : undefined,
+        ...archiveOf(rec),
       }
     }
     return { state: 'missing', source: 'live' }
@@ -443,13 +458,13 @@ export function pipelineTools(pipeline: PipelineClient, defaults: () => Settings
     }),
     tool({
       name: 'pipeline_status',
-      description: 'One-shot status of a pipeline run: queued/running/finished/missing with per-stage rows (live or from stored history). Never poll it in a loop—use pipeline_wait.',
+      description: 'One-shot status of a pipeline run: queued/running/finished/missing with per-stage rows (live or from stored history). It also carries `archive`, the run archive directory (summary, profile json and every stage task log); history stage rows carry their archived `logFile`. Never poll it in a loop—use pipeline_wait.',
       schema: z.object({ run_id: z.string().min(1) }).strict(),
       execute: async args => pipeline.status(args.run_id),
     }),
     tool({
       name: 'pipeline_log',
-      description: 'Tail the log of one stage of a running pipeline run (live only; after it finishes read the archive or history entry).',
+      description: 'Tail the log of one stage of a running pipeline run (live only). After it finishes, read the archived task logs under the `archive` directory from pipeline_status or this tool.',
       schema: z.object({
         run_id: z.string().min(1),
         stage: z.string().min(1).describe('Stage id, or stage name from pipeline_status.'),
@@ -460,9 +475,11 @@ export function pipelineTools(pipeline: PipelineClient, defaults: () => Settings
         const rows = Array.isArray(status.stages) ? status.stages : []
         const row = rows.find(r => r.id === args.stage || r.stage === args.stage)
         const stageId = row && row.id ? row.id : args.stage
+        const archive = status.archive ? { archive: status.archive } : {}
+        const archived = row && row.logFile ? { logFile: row.logFile } : {}
         const log = await pipeline.log(args.run_id, stageId, { tailLines: args.tail_lines })
-        if (!log) return { available: false, hint: 'No live log for this stage: the run may have finished (logs live in the archive/history) or the stage is unknown.' }
-        return { available: true, ...(log.text !== undefined ? { text: log.text } : { append: log.append }), truncated: log.truncated, revision: log.revision }
+        if (!log) return { available: false, ...archive, ...archived, hint: 'No live log for this stage: the run may have finished or the stage is unknown. When the run has an archive directory, read the full stage logs there (run-<tag>-NN-<stage>.log per stage and the run-<tag>.log summary); a finished run\'s stage rows also name their logFile.' }
+        return { available: true, ...archive, ...(log.text !== undefined ? { text: log.text } : { append: log.append }), truncated: log.truncated, revision: log.revision }
       },
     }),
     tool({
@@ -480,8 +497,9 @@ export function pipelineTools(pipeline: PipelineClient, defaults: () => Settings
         for (;;) {
           const st = await pipeline.status(args.run_id)
           if (st.state === 'finished' || st.state === 'missing') return { ...st, waited_seconds: Math.round((Date.now() - started) / 1000) }
-          if (signal?.aborted) return { aborted: true, state: st.state }
-          if (Date.now() + wait > deadline) return { timeout: true, state: st.state, waited_seconds: Math.round((Date.now() - started) / 1000) }
+          const archive = st.archive ? { archive: st.archive } : {}
+          if (signal?.aborted) return { aborted: true, state: st.state, ...archive }
+          if (Date.now() + wait > deadline) return { timeout: true, state: st.state, waited_seconds: Math.round((Date.now() - started) / 1000), ...archive }
           await interruptible(wait, signal)
           wait = Math.min(wait + 3000, 15000)
         }

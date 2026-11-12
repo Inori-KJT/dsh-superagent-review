@@ -30,6 +30,11 @@ export interface PipelineShare { id: string; url: string }
 export type PipelineRunObserver = (run: PipelineRun, share: PipelineShare | null) => void
 export interface WorktablePipelineService {
   list(): Promise<Array<{ id: string; name: string; stageCount: number; defaults: Record<string, unknown> }>>
+  /** Full definition of one pipeline, or null once it no longer exists. Optional: older worktable versions
+   *  only list pipelines, and the tools say so instead of guessing at stage shapes. */
+  get?(pipelineId: string): Promise<Record<string, unknown> | null>
+  /** Create or replace one pipeline definition; `by` is the run-attribution account written as updatedBy. */
+  save?(pipeline: Record<string, unknown>, options?: { by?: string }): Promise<{ ok: true; created: boolean; pipeline: Record<string, unknown> }>
   run(pipelineId: string, body?: Record<string, unknown>, options?: { by?: string }): Promise<PipelineRun>
   status(runId: string): Promise<PipelineStatus>
   log(runId: string, stageId: string, opts?: { revision?: number; sinceEnd?: number; tailLines?: number }): Promise<{ text?: string; append?: string; baseLen: number; endLen: number; truncated: boolean; revision: number } | null>
@@ -131,6 +136,41 @@ class HttpPipelineBackend implements WorktablePipelineService {
         stageCount: Array.isArray(p.stages) ? p.stages.length : 0,
         defaults: p.defaults && typeof p.defaults === 'object' && !Array.isArray(p.defaults) ? p.defaults : {},
       }))
+  }
+
+  async get(pipelineId: string): Promise<Record<string, unknown> | null> {
+    const id = String(pipelineId || '').trim()
+    if (!id) return null
+    const data = await this.json(await this.request('/api/worktable/pipeline', { method: 'GET' }), 'Pipeline definition')
+    const pipelines = data && data.config && Array.isArray(data.config.pipelines) ? data.config.pipelines : []
+    const found = pipelines.find((p: any) => p && typeof p === 'object' && !Array.isArray(p) && p.id === id)
+    return found ? JSON.parse(JSON.stringify(found)) : null
+  }
+
+  /** Upsert through the editor's single-pipeline route. It applies the web session's trusted/owner guards,
+   *  so the HTTP fallback's `pipeline.auth` account must be admin to replace a pipeline owned by someone
+   *  else; the in-process service is the normal path. The route takes the definition it replaces as its
+   *  base, so the current one is read first. */
+  async save(pipeline: Record<string, unknown>, options?: { by?: string }): Promise<{ ok: true; created: boolean; pipeline: Record<string, unknown> }> {
+    const id = typeof pipeline.id === 'string' ? pipeline.id.trim() : ''
+    if (!id) throw new Error('A pipeline definition needs an id')
+    /* 内置/可信标志只能由 admin 在页面上写入；同进程服务端也会拒绝，这里先挡，
+       免得 HTTP 回退把带标志的新条目建成普通定义后又无法通过页面修改。 */
+    if (pipeline.builtIn === true || pipeline.trusted === true) {
+      throw new Error('Built-in and trusted pipelines can only be maintained by an admin in the worktable page; save a copy under a new id without those flags.')
+    }
+    const current = await this.get(id)
+    /* 页面路由不写署名：与同进程 Service 同口径，createdBy 首次写入后保留、updatedBy 记为本次
+       调用账号（settings.pipeline.by），让「谁建的/谁改的」在两种后端下一致。 */
+    const by = (options?.by ?? '').trim() || 'superagent'
+    const createdBy = (current && typeof current.createdBy === 'string' && current.createdBy.trim())
+      || (typeof pipeline.createdBy === 'string' && pipeline.createdBy.trim()) || by
+    const stamped = { ...pipeline, createdBy, updatedBy: by }
+    const body = { pipeline: stamped, ...(current ? { basePipeline: current } : {}) }
+    await this.json(await this.request('/api/worktable/pipeline/save-one', {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    }), 'Pipeline save')
+    return { ok: true, created: !current, pipeline: stamped }
   }
 
   /** Node (environment) list from the same pipeline config read. The worktable entries also carry SSH credentials
@@ -247,6 +287,18 @@ export class PipelineClient {
     return Promise.reject(new PipelineUnavailableError())
   }
   list(): Promise<Array<{ id: string; name: string; stageCount: number; defaults: Record<string, unknown> }>> { return this.via(backend => backend.list()) }
+  /** Full definition of one pipeline; a worktable too old to read one is reported as such rather than
+   *  mistaken for a missing pipeline. */
+  get(pipelineId: string): Promise<Record<string, unknown> | null> {
+    return this.via(backend => typeof backend.get === 'function' ? backend.get(pipelineId)
+      : Promise.reject(new Error('This tokens-worktable version cannot read pipeline definitions (update the tokens-worktable plugin).')))
+  }
+  /** Create or replace one pipeline definition, attributed to the configured run account. */
+  save(pipeline: Record<string, unknown>): Promise<{ ok: true; created: boolean; pipeline: Record<string, unknown> }> {
+    const by = this.settings().pipeline.by
+    return this.via(backend => typeof backend.save === 'function' ? backend.save(pipeline, { by })
+      : Promise.reject(new Error('This tokens-worktable version cannot save pipeline definitions (update the tokens-worktable plugin).')))
+  }
   /** Node list for the panel: the in-process service when it exposes `environments()` (current worktable
    *  versions do not), else the HTTP fallback, else {@link PipelineUnavailableError}. */
   environments(): Promise<Array<{ id: string; name: string; ip?: string }>> {
@@ -305,6 +357,16 @@ export function pipelineRunShareText(pipelineName: string, runId: string, share:
   ].join('\n')
 }
 
+/** A pipeline named by the model: its id as given, or the id of the one pipeline with that exact name. */
+async function resolvePipelineId(pipeline: PipelineClient, requested: string): Promise<string> {
+  const list = await pipeline.list()
+  if (list.some(p => p.id === requested)) return requested
+  const byName = list.filter(p => p.name === requested)
+  if (byName.length === 1) return byName[0]!.id
+  if (byName.length > 1) throw new Error(`Pipeline name "${requested}" is ambiguous; use the id from pipeline_list.`)
+  throw new Error(`Unknown pipeline "${requested}"; call pipeline_list first.`)
+}
+
 /** Pipeline verification tools registered on worker Sessions (see prompts/work.md). When the settings disable
  *  pipeline verification, no tools are registered at all: a worker cannot call what does not exist. `onRun`
  *  observes each accepted run (and its optional share content) after `pipeline_run` submits it. */
@@ -316,6 +378,36 @@ export function pipelineTools(pipeline: PipelineClient, defaults: () => Settings
       description: 'List the available worktable pipelines (id, name, stage count, run defaults); call before pipeline_run to resolve a name to an id.',
       schema: z.object({}).strict(),
       execute: async () => ({ pipelines: await pipeline.list() }),
+    }),
+    tool({
+      name: 'pipeline_get',
+      description: 'Read a worktable pipeline definition in full: stages in order with each kind and bound script or HTTP target, plus run defaults. Read it before pipeline_save when reusing one.',
+      schema: z.object({
+        pipeline: z.string().min(1).describe('Pipeline id, or its exact name as shown by pipeline_list.'),
+      }).strict(),
+      execute: async args => {
+        const id = await resolvePipelineId(pipeline, args.pipeline)
+        const found = await pipeline.get(id)
+        if (!found) throw new Error(`Pipeline "${args.pipeline}" no longer exists; call pipeline_list again.`)
+        return { pipeline: found }
+      },
+    }),
+    tool({
+      name: 'pipeline_save',
+      description: 'Create a worktable pipeline, or replace the one with the same id, from one complete definition (id, name, stages in order, defaults). The dsh-superagent-pipeline skill documents each stage kind; run it with pipeline_run afterwards to prove it.',
+      schema: z.object({
+        pipeline: z.record(z.string(), z.unknown()).describe('Complete definition. Required: id (a stable lowercase slug) and stages (in execution order). Optional: name, defaults {environmentIds, repositoryId, branch, strategy, weightsPath, presets}, owner (the requester).'),
+      }).strict(),
+      execute: async args => {
+        const saved = await pipeline.save(args.pipeline as Record<string, unknown>)
+        const definition = saved.pipeline
+        return {
+          ok: true, created: saved.created,
+          id: typeof definition.id === 'string' ? definition.id : '',
+          name: typeof definition.name === 'string' ? definition.name : '',
+          stages: Array.isArray(definition.stages) ? definition.stages.length : 0,
+        }
+      },
     }),
     tool({
       name: 'pipeline_run',
@@ -331,14 +423,7 @@ export function pipelineTools(pipeline: PipelineClient, defaults: () => Settings
         const config = defaults()
         const requested = args.pipeline ?? config.defaultPipeline
         if (!requested) throw new Error('No pipeline specified and no default pipeline configured: name one in the source message (such as 流水线 <name>) or set the default pipeline in the management panel.')
-        let pipelineId = requested
-        const list = await pipeline.list()
-        if (!list.some(p => p.id === requested)) {
-          const byName = list.filter(p => p.name === requested)
-          if (byName.length === 1) pipelineId = byName[0]!.id
-          else if (byName.length > 1) throw new Error(`Pipeline name "${requested}" is ambiguous; use the id from pipeline_list.`)
-          else throw new Error(`Unknown pipeline "${requested}"; call pipeline_list first.`)
-        }
+        const pipelineId = await resolvePipelineId(pipeline, requested)
         const body: Record<string, unknown> = {}
         if (args.branch) body.branch = args.branch
         if (args.presets) body.presets = args.presets

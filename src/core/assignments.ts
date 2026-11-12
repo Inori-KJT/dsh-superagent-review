@@ -1,7 +1,7 @@
 /** What the Executor and its workers report about the Assignments that run tickets. */
 import { key } from './ids.ts'
 import { UserError } from './errors.ts'
-import { latestAssignment, liveTicket, runningAssignment } from './model.ts'
+import { latestAssignment, liveTicket, runningAssignment, stopRuntime } from './model.ts'
 import type { ReportState, Ticket } from './model.ts'
 import { EnginePart, type EngineOptions } from './part.ts'
 import type { Replies } from './replies.ts'
@@ -30,11 +30,25 @@ const RECOVERY_NOTE = 'The host restarted during this ticket. Inspect the curren
 export class Assignments extends EnginePart {
   constructor(options: EngineOptions, private readonly tickets: Tickets, private readonly replies: Replies) { super(options) }
 
+  /** Record actual agent activity, independently of the assignment's waiting/queued lifecycle. */
+  activity(ticketId: string, assignmentId: string, active: boolean): void {
+    const ticket = this.require(ticketId)
+    const assignment = ticket.assignments.find(item => item.id === assignmentId)
+    if (!liveTicket(ticket) || !assignment || assignment.state === 'ended') return
+    const at = this.now()
+    assignment.runtime ??= { elapsedMs: 0, ...(assignment.startedAt ? { incomplete: true as const } : {}) }
+    if (active) assignment.runtime.activeSince ??= at
+    else stopRuntime(assignment, at)
+    ticket.updatedAt = at
+    this.repo.tickets.save(ticket)
+  }
+
   /** Marks a non-ended assignment running, queues delivery of waiting undelivered inputs on an open ticket, and emits `assignment.started`. */
   started(ticketId: string, assignmentId: string): void {
     const ticket = this.require(ticketId)
     const assignment = ticket.assignments.find(item => item.id === assignmentId)
     if (!assignment || assignment.state === 'ended') return
+    if (!assignment.startedAt) assignment.runtime ??= { elapsedMs: 0 }
     assignment.state = 'running'; assignment.startedAt ??= this.now()
     ticket.updatedAt = this.now()
     this.repo.tickets.save(ticket)
@@ -84,6 +98,13 @@ export class Assignments extends EnginePart {
     const ticket = this.running(ticketId, assignmentId)
     const running = ticket && runningAssignment(ticket)
     if (!ticket || !running) return
+    if (running.runtime?.activeSince) {
+      // Only worker observations bound this turn; startup policy/input changes may update the ticket after downtime.
+      const observedAt = [running.runtime.activeSince, running.report?.at ?? ''].sort().at(-1)!
+      stopRuntime(running, observedAt)
+      running.runtime.incomplete = true
+      this.repo.tickets.save(ticket)
+    }
     const report = running.report
     const busy = !!running.deliveredAt && !!report && running.deliveredAt >= report.at
     const settled = !!report && ['waiting', 'ready', 'blocked', 'failed'].includes(report.state) && !busy

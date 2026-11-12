@@ -3,6 +3,7 @@
 // Import assessment first: the tool.ts ↔ resources/executor/assessment import cycle resolves safely
 // only when assessment starts the graph (tool.ts is mid-initialization otherwise).
 import '../src/app/assessment.ts'
+import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
 import { SettingsSchema, type PipelineConfig } from '../src/policy.ts'
@@ -633,4 +634,35 @@ describe('pipeline_get and pipeline_save', () => {
       expect(JSON.parse(bodies[0]!)).toEqual({ pipeline: { ...fresh, createdBy: 'superagent', updatedBy: 'superagent' } })
     } finally { vi.unstubAllGlobals() }
   })
+})
+
+
+it('executes the skill examples through the real tool schemas and a stateful pipeline service', async () => {
+  const document = readFileSync(new URL('../skills/dsh-superagent-pipeline/SKILL.md', import.meta.url), 'utf8')
+  const examples = [...document.matchAll(/^(pipeline_[a-z]+)\((\{.*\})\)$/gm)].map(([, name, json]) => ({ name: name!,
+    args: JSON.parse(json!.replaceAll('<唯一后缀>', 'test').replaceAll('<返回的 runId>', 'svc-run-1')
+      .replaceAll('<stages 中的 id>', 's1')) }))
+  let saved: Record<string, unknown> | undefined
+  const service = fakeService({
+    async list() { return [{ id: 'ci-smoke', name: 'CI', stageCount: 1, defaults: {} },
+      ...(saved ? [{ id: String(saved.id), name: String(saved.name), stageCount: 1, defaults: {} }] : [])] },
+    async get(id) { return id === saved?.id ? saved : { id, name: 'CI', stages: [{ id: 's1', name: '测试', kind: 'simulate' }] } },
+    async save(definition) { saved = structuredClone(definition); return { ok: true, created: true, pipeline: saved } },
+    async status() { return { state: 'finished', status: 'success', source: 'history', archive: '/archive/run-1',
+      stages: [{ id: 's1', stage: '测试', status: 'success', logFile: '/archive/run-1/test.log' }] } },
+    async log() { return null },
+  })
+  const client = new PipelineClient(fakeCtx(service), () => settings())
+  const tools = pipelineTools(client, defaults)
+  const results = new Map<string, unknown>()
+  for (const example of examples) {
+    const definition = tools.find(item => item.name === example.name)!
+    expect(definition).toBeDefined()
+    results.set(example.name, await definition.execute(definition.schema.parse(example.args), new AbortController().signal))
+  }
+  expect(results.get('pipeline_wait')).toMatchObject({ state: 'finished', status: 'success' })
+  expect(results.get('pipeline_get')).toMatchObject({ pipeline: saved })
+  expect(results.get('pipeline_log')).toMatchObject({ available: false, archive: '/archive/run-1', logFile: '/archive/run-1/test.log' })
+  expect(saved?.stages).toEqual([expect.objectContaining({ id: 'smoke', kind: 'simulate' })])
+  expect(service.calls.filter(call => call.startsWith('run:'))).toHaveLength(1)
 })

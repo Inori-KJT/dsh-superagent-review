@@ -8,6 +8,10 @@ import { HEALTH_TEXT } from '../sources/host.ts'
 const TEXT = {
   // Shared
   title: ['Superagent', 'Superagent'],
+  agentRuntime: ['Agent 运行时间', 'Agent runtime'],
+  agentRuntimeHint: ['累计接单、续做与重试时 Agent 的实际运行时间；不含排队和空闲等待。', 'Active agent time across acceptance, follow-ups and retries; excludes queues and idle waiting.'],
+  agentRuntimePartial: ['仅统计已记录的运行时间；旧记录或意外重启造成的缺口未计入。', 'Recorded runtime only; gaps from legacy records or unexpected restarts are excluded.'],
+  agentRuntimeUnknown: ['此工单没有历史运行计时记录。', 'This ticket has no recorded historical runtime.'],
   close: ['关闭', 'Close'],
   cancel: ['取消', 'Cancel'],
   confirm: ['确定', 'Confirm'],

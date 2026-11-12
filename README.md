@@ -35,6 +35,28 @@ Read the numbered documents in order; each builds only on the ones before it.
 
 `pnpm check` runs the typecheck, the tests and the build.
 
+## Ticket runtime and worktable pipelines
+
+Ticket list rows and details show cumulative active Agent time across acceptance,
+follow-ups and retries. Queues and idle waiting do not count. The display refreshes
+while running and freezes when idle or stopped. Legacy records without timing show
+`—`; incomplete totals after legacy gaps or an unexpected restart show `≥`.
+
+The bundled [pipeline skill](skills/dsh-superagent-pipeline/SKILL.md) guides worker
+Sessions through finding and creating tokens-worktable pipelines, running them,
+checking terminal status, and reading live or archived stage logs. It includes
+parameter examples and timeout recovery. A simulated run verifies orchestration
+only. Pipeline tools follow the management panel's verification switch; no secrets
+are embedded in the skill.
+
+After building, run the isolated Chromium integration with Playwright available:
+
+```bash
+SUPERAGENT_BROWSER_TEST=1 pnpm exec vitest run tests/runtime-browser.spec.ts
+# If Playwright is installed in a shared host repo, set PLAYWRIGHT_MODULE_PATH
+# to its absolute module directory. Screenshots are written to .artifacts/.
+```
+
 ## Publishing
 
 To ship the built package to [registry.npmmirror.com](https://registry.npmmirror.com)

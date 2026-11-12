@@ -1796,3 +1796,34 @@ it('keeps the Policy the main Session judges by in its prompt, after admission a
   expect(policy()).toContain('No rule is enabled: a proactive candidate can only be ignored.')
   expect(policy()).toContain('The accept mode and the rules decide proactive candidates only')
 })
+
+
+it('persists agent running/idle events in ticket list/detail and freezes active time on shutdown', async () => {
+  const { ticket, sessionId } = await acceptedTicket()
+  const ctx = (runtime as unknown as { ctx: Context }).ctx
+  const agent = agents.get(sessionId)!
+  const emit = (status: 'running' | 'idle') => {
+    agent.status = status
+    ctx.emit('agent/status', { agent, status } as never)
+  }
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    const start = Date.now()
+    emit('running')
+    vi.setSystemTime(start + 10_000)
+    emit('idle')
+    expect(runtime.store.tickets.get(ticket.id)!.assignments[0]!.runtime).toEqual({ elapsedMs: 10_000 })
+    vi.setSystemTime(start + 100_000)
+    emit('running')
+    vi.setSystemTime(start + 105_000)
+    const listed = await api('GET', 'tickets?state=open')
+    expect(listed.status).toBe(200)
+    expect((listed.body as { items: { runtime: unknown }[] }).items[0]!.runtime)
+      .toMatchObject({ elapsedMs: 15_000, active: true, incomplete: false })
+    const detail = await api('GET', `tickets/${ticket.id}`)
+    expect((detail.body as { runtime: unknown }).runtime).toMatchObject({ elapsedMs: 15_000, active: true })
+    await runtime.executor.shutdown()
+    vi.setSystemTime(start + 1000_000)
+    expect(runtime.store.tickets.get(ticket.id)!.assignments[0]!.runtime).toEqual({ elapsedMs: 15_000 })
+  } finally { vi.useRealTimers() }
+})

@@ -45,9 +45,13 @@ while running and freezes when idle or stopped. Legacy records without timing sh
 The bundled [pipeline skill](skills/dsh-superagent-pipeline/SKILL.md) guides worker
 Sessions through finding and creating tokens-worktable pipelines, running them,
 checking terminal status, and reading live or archived stage logs. It includes
-parameter examples and timeout recovery. A simulated run verifies orchestration
-only. Pipeline tools follow the management panel's verification switch; no secrets
-are embedded in the skill.
+an executable create/read/run/status/log example and [stage definitions](skills/dsh-superagent-pipeline/references/stages.md).
+Inspection or save-only requests do not submit a run; requested verification of a
+new definition uses its saved id. A simulated run verifies orchestration only.
+The guide distinguishes pipeline ids, run ids and record numbers, describes timeout
+recovery without resubmission, and explains how to locate archived logs on the
+worktable host. Pipeline tools follow the management panel's verification switch;
+no secrets are embedded in the skill.
 
 After building, run the isolated Chromium integration with Playwright available:
 

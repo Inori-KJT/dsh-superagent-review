@@ -118,7 +118,8 @@ export function pipelineSection(pipeline: Settings['pipeline']): { key: 'runtime
     pipeline.defaultStrategy ? `pipeline_run without the strategy argument uses the configured default deploy strategy "${pipeline.defaultStrategy}"` : '',
   ].filter(Boolean).join('; ')
   const tail = defaults ? ` Unless the source message asks for other targets, omit those arguments instead of repeating the defaults.` : ''
-  return { key: 'runtime/pipeline', text: `${PIPELINE_HEADING}\n${choice}${defaults ? ` ${defaults}.${tail}` : ''}` }
+  const scope = 'Inspect/save-only requests need no run. To verify a saved definition, run its id. For repository changes: '
+  return { key: 'runtime/pipeline', text: `${PIPELINE_HEADING}\n${scope}${choice}${defaults ? ` ${defaults}.${tail}` : ''}` }
 }
 /**
  * Assemble a role's system prompt sections in order from fixed templates, team sections, the generated execution environment

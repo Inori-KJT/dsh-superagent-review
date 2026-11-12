@@ -3,61 +3,70 @@ name: dsh-superagent-pipeline
 description: Use tokens-worktable pipelines from Superagent to find or create definitions, submit runs, inspect status, and read live or archived stage logs.
 ---
 
-工作台流水线指 tokens-worktable 里的「流水线」（流水线页），不是在目标仓库里写编排脚本。执行器 Session 提供 pipeline_list、pipeline_get、pipeline_save、pipeline_run、pipeline_wait、pipeline_status、pipeline_log；管理面板关闭「流水线验证」时它们都不注册，此时如实说明即可。工具仅在 worker Session 提供；主 Session 应把流水线工作交给对应工单的 worker。优先走同进程 worktable-pipeline 服务；宿主负责 HTTP 认证回退，技能内无需口令或令牌。
+工作台流水线指 tokens-worktable 的「流水线」项目页。创建请求的交付物是工作台中保存的定义及其 id/name；只有请求同时要求改仓库代码时才需要代码 PR。
 
-## 查找
+工具只在 worker Session 注册：pipeline_list、pipeline_get、pipeline_save、pipeline_run、pipeline_wait、pipeline_status、pipeline_log。主 Session 把具体操作交给工单 worker；管理面板关闭「流水线验证」时这些工具均不可用。同进程优先使用 worktable-pipeline 服务，否则宿主通过面板配置的 pipeline.auth 登录 HTTP API；skill 不需要也不应携带口令或令牌。
 
-pipeline_list 返回每条流水线的 id、name、阶段数 stageCount 与运行默认值 defaults。多数工具接受 id，也接受唯一匹配的名称。要看阶段结构与脚本绑定，用 pipeline_get 读整条定义：stages 按执行顺序排列，每项带 id、name、kind 及绑定的 script 或 url。
+## 查找流水线与运行
 
-## 创建或修改
+先 pipeline_list 查 id、name、stageCount、defaults，再 pipeline_get 读取选中流水线的完整定义。pipeline_get/pipeline_run 的 pipeline 参数接受 id 或唯一的精确名称；同名有多条时用 id，不按模糊名称猜选。列表不含阶段脚本正文、节点清单或仓库清单；绑定信息从完整定义读取，未查到的节点/脚本不能自造。
 
-创建和修改都用 pipeline_save，一次提交一条完整定义；同 id 已存在时整条覆盖。先 pipeline_get 读出原定义再改再存，避免丢字段。
+区分三个标识：流水线 id 标识定义；pipeline_run 返回的 runId 标识一次运行；执行记录分享文本中的运行编号可能是序号，不能当作 runId 调 pipeline_status。已有 runId 时直接查状态，不必重新运行。未提供 runId 时先找本工单的工具返回、来源消息中的运行分享，或工作台「执行记录」；这套工具没有枚举运行历史的接口。找不到时报告缺少 runId，请求具体记录，不猜“最近一次”。
 
-- id：稳定小写 slug（如 `lmcache-ut`），改 id 等于另建一条；新建时选列表里没有的 id。
-- name：给人看的名称，沿用请求里的写法。owner：设为提出请求的人（未指定时沿用原 owner）。createdBy/updatedBy 由服务端按运行署名账号写入，不要手填。
-- defaults：`{environmentIds, repositoryId, branch, strategy, weightsPath, presets}`，可用值从现有流水线的 defaults 照抄。
-- stages：按执行顺序的数组。每项带 id（流水线内唯一稳定，状态与日志靠它关联）、name、skip、timeout（秒）、parallel、sub 与 sched（`{}` 表示跟随定时计划），并按 kind 补充：
-  - `simulate`：占位阶段，dur 秒后结束。
-  - `shell` / `python`：`script: {name, path, lang, params, values, outVars}`；path 是工作台 scripts 目录内既有脚本的绑定路径，从其他阶段的绑定照抄（不是 worker worktree 中任意脚本的路径）；lang 取 `sh` 或 `py`；params 项形如 `{kind:"env", key, label, def, required, dyn}`；outVars 如 `IMAGE_URL=image, ARCH=*`。
-  - `http`：`url: {url, outVars}`，url 可引用运行变量。
-  - `evaltokens`：`evaltokens: {taskId, taskName, outVars, collectReport, values}`，任务须已存在于 EvalTokens 服务。
+## 创建或修改定义
 
-复用既有脚本和既有阶段写法，不要自造编排脚本。内置或可信流水线拒绝写入：换新 id 存副本并说明原因。保存只落定义不执行。请求包含运行或验证时，保存后 pipeline_get 回读定义，再 pipeline_run 加 pipeline_wait；仅要求创建时回读即交付，不擅自执行部署阶段。simulate 成功只证明编排通路，不代表代码、部署或推理验证通过。
+1. 查重并读取可复用的定义。新建用未占用的小写 slug；修改时先 pipeline_get，保留无关字段，再提交完整定义。pipeline_save 对相同 id 是整条替换，不是局部补丁。
+2. 设置 name 和运行 defaults，新建时 owner 取请求者或其明确指定的人；修改时保留原 owner，除非请求要求变更。createdBy/updatedBy 由服务端按配置的运行署名账号填写。复用已有阶段的真实脚本或服务绑定，按需求安排顺序与参数；详细字段和陷阱见 [阶段定义参考](references/stages.md)。
+3. 调 pipeline_save，然后 pipeline_get 回读核验。保存成功只说明定义已落盘。复制内置/可信流水线时用新 id，去掉 builtIn/trusted 标志，设置新 owner；403 不提升权限重试。409 冲突先重新读取，与本次意图合并后再保存，保留他人更新。
+4. 请求包含执行验证时，对刚保存的 id 调 pipeline_run，再 pipeline_wait；只要求创建/保存或明确不执行时，交付“已保存、未运行”。运行前核对实际节点、分支、部署策略和阶段作用；仅允许在请求授权范围内执行。simulate 成功只验证编排通路，不证明真实测试或部署通过。
 
-## 运行
+缺少真实绑定时说明缺少哪些脚本、节点或任务信息。不要用模拟阶段替代用户要求的测试，也不要直接改工作台存储文件绕过接口。旧 worktable 服务即使能 list/run，也可能缺 get/save：以工具错误为准，报告需要升级的能力，不声称已经创建。
 
-pipeline_run 接受 pipeline（id 或唯一名称，省略用面板默认流水线）、branch、presets、environments（节点 id 数组，空数组表示不选节点）与 strategy；优先级：调用参数 > 面板默认节点/策略 > 流水线 defaults；branch/presets 未传时沿用流水线 defaults。省略 pipeline 仅使用面板默认流水线，不会自动选列表第一条。显式 environments: [] 表示不选节点，与省略不同。runId 只表示已入队。节点被他人预留时返回 403 reserved 与预留窗口：窗口结束后重试一次，等不了报告 blocked。提交后记录 runId，用 pipeline_wait 等到终态，不要循环轮询 pipeline_status。wait 的 timeout_seconds 取 1–1800；timeout:true 或 aborted:true 仅表示此次等待结束，不表示流水线失败或已取消。需续查时对同一 runId 再 wait，不要重复 pipeline_run。运行提交遇到连接中断而结果不明时先核对工作台执行记录，不盲目重提；本套工具没有列出历史运行或取消运行的工具。
+## 运行与等待
 
-## 状态
+pipeline_run 参数：pipeline、branch、presets、environments、strategy。未传 pipeline 只选面板配置的 defaultPipeline，不会自动选列表首项；验证新定义时显式传其 id，避免跑成另一条默认流水线。
 
-pipeline_status 单次查询：state 为 queued（排队）、running（运行中）、finished（终态）或 missing（未找到）；finished 的 status 为 success、failure 或 cancelled，各阶段行给出 id、stage（名称）、status、dur。只有 state 为 finished 且 status 为 success 才是成功；missing 不是成功。已结束的运行只在内存保留约两分钟，之后改读落盘历史，阶段行仍带日志文件路径 logFile。
+节点与策略优先级为：调用参数 > 面板 defaultEnvironments/defaultStrategy（非空时）> 流水线 defaults。branch/presets 未传时取流水线 defaults。environments 使用节点 id，显式 `[]` 表示不选节点；presets 显式 `[]` 表示不添加预设任务。repositoryId/weightsPath 应保存在定义 defaults 中，pipeline_run 不接受这两个参数。不选节点仍可能执行宿主脚本和全局清理任务，不能据此断言没有副作用。
 
-## 日志
+拿到 runId/accepted 仅表示入队。记录它，用 pipeline_wait 等待；timeout_seconds 为 1–1800，省略时取面板 waitTimeoutSeconds。不要循环轮询 pipeline_status。timeout:true 或 aborted:true 只代表本次等待结束，不代表运行失败或取消；需要继续时对同一 runId 再 wait，不要重复 pipeline_run。提交时断网、结果不明则先核对执行记录，避免重复执行。
 
-运行中用 pipeline_log 拉阶段日志（stage 传 id 或名字，tail_lines 限行数）。结束后实时日志不可用：按 pipeline_status 的 archive（归档目录），用文件读取工具打开每阶段一行的 `run-<tag>-NN-<阶段名>.log` 与汇总的 `run-<tag>.log`；阶段行 logFile 即该阶段文件的绝对路径。archive/logFile 属于工作台服务端；仅当 worker 可访问同一文件系统时用文件工具读取。远程 HTTP 工作台的路径不可当成本机路径，读不到时说明日志未取得并给出 runId，请有权限的人从执行记录取日志，不虚构内容。失败先读失败阶段日志定位原因，再决定修定义（pipeline_save 后重跑）还是改仓库代码；只在修复明确原因后重跑，重复同一失败则停止自动重试并报告。
+403 reserved 表示目标节点被他人预留：不换账号绕过，在允许等待的情况下按返回窗口重试一次，无法等待则报告 blocked。其他失败先定位原因，只在修复后重跑；同一失败反复出现时停止自动重试并说明原因。这套 worker 工具没有取消运行接口；人员可在工作台对有权限的运行执行中止。
 
-工具不可用（未注册、认证失败或插件过旧）时，说明本次未做流水线验证并按原流程报告，不要走直接改工作台存储文件之类的旁路。
+## 状态与日志
+
+pipeline_status 单次查询已有 runId；pipeline_wait 返回相同状态信息及等待结果。
+
+| state | 含义与下一步 |
+| --- | --- |
+| queued | 已排队，继续等待同一 runId |
+| running | 执行中，可按 stages 取阶段日志 |
+| finished | 终态；检查 status 为 success、failure 或 cancelled |
+| missing | 当前后端未找到；核对 runId 和执行记录，不能当作成功 |
+
+只有 state 为 finished 且 status 为 success 才能报告运行成功，还需检查要求的阶段是否实际执行，不能把 skipped 当作测试通过。stages 行包含阶段 id（存在时）、stage 名称、status、dur。短期内存窗口过后状态会回退落盘历史，source 标明 live/history；HTTP 回退仅检索最近 100 条历史，较旧运行可能返回 missing。
+
+运行中用 pipeline_log，stage 优先传 stages 中的 id，也可传精确名称；tail_lines 为 1–2000，默认 200。available:false 表示没有实时日志，不代表没有执行。结束后从 status 或 log 返回的 archive（归档目录）及阶段 logFile 找完整日志，优先读取返回的准确路径；目录通常有 `run-<tag>-NN-<阶段名>.log`、汇总 `run-<tag>.log` 和 profile JSON。每阶段一个日志文件，不自行猜测文件名或路径。
+
+archive/logFile 属于工作台服务端；只有 worker 可访问该文件系统时才用文件工具读取。远程 HTTP 后端路径不能当作本机路径；无法读取时给出 runId/路径及限制，请有权限的人从执行记录取日志，不编造内容。失败先读失败阶段日志，判断需要修定义、脚本还是仓库代码；按已授权范围修复后重跑。
 
 ## 调用示例
 
-以下为工具名与 JSON 参数，实际 id、阶段名、分支和节点以查询结果及用户授权为准。
+以下是工具名与 JSON 参数。最小示例只验证编排，不代替真实业务阶段；实际执行前把示例 id 换成已查重的唯一 id、owner 换成请求者，并核对全局清理任务。只查询时执行 list/get/status/log 即可，不调用 save/run。
 
 ```text
 pipeline_list({})
-pipeline_get({"pipeline":"ci-smoke"})
-pipeline_run({"pipeline":"ci-smoke","branch":"feat/fix"})
-pipeline_wait({"run_id":"<返回的 runId>","timeout_seconds":600})
-pipeline_status({"run_id":"<返回的 runId>"})
-pipeline_log({"run_id":"<返回的 runId>","stage":"<stages 中的 id>","tail_lines":200})
+pipeline_save({"pipeline":{"id":"agent-smoke-demo","name":"Agent 编排冒烟","owner":"requester","defaults":{"environmentIds":[],"presets":[]},"stages":[{"id":"smoke","name":"编排冒烟","kind":"simulate","dur":1,"skip":false,"timeout":30,"parallel":false,"sub":[],"sched":{}}]}})
+pipeline_get({"pipeline":"agent-smoke-demo"})
+pipeline_run({"pipeline":"agent-smoke-demo","environments":[],"presets":[]})
+pipeline_status({"run_id":"<runId>"})
+pipeline_log({"run_id":"<runId>","stage":"smoke","tail_lines":200})
+pipeline_wait({"run_id":"<runId>","timeout_seconds":60})
+pipeline_status({"run_id":"<runId>"})
+pipeline_log({"run_id":"<runId>","stage":"编排冒烟","tail_lines":200})
 ```
 
-新建可验证的最小编排示例（仅模拟，不消耗部署节点）：先查重，确认 id 未使用后保存；实际任务应复用查询得到的真实脚本或 HTTP 阶段。
+`<runId>` 必须替换成 pipeline_run 的实际返回值。历史阶段行可能只有 stage 名称，因此最后一条日志示例按名称查询。真实分支验证可在 run 时加 `branch`；自定义业务流水线先读取已有定义，复用真实阶段绑定，修改 id/name/owner/defaults 和必要阶段后保存，不能直接把本例改名当成交付。
 
-```text
-pipeline_save({"pipeline":{"id":"agent-smoke-<唯一后缀>","name":"Agent 编排冒烟","defaults":{"environmentIds":[]},"stages":[{"id":"smoke","name":"编排冒烟","kind":"simulate","dur":1,"skip":false,"timeout":30,"parallel":false,"sub":[],"sched":{}}]}})
-pipeline_get({"pipeline":"agent-smoke-<唯一后缀>"})
-```
+## 交付
 
-若用户授权运行上述示例，调用 pipeline_run 时显式传 environments: []，避免面板默认节点意外生效。没有任务绑定信息时先查现有定义，不把模拟阶段当作真实验证的替代品。
-
-交付至少包含流水线 id/name、已做的创建或修改、runId（若已运行）、state/status、失败阶段及可取得的日志证据、仍未验证的部分。pipeline_run 可能已自动回评来源会话的运行分享内容；需要附链接时复用已有分享，不捏造 URL，也不重复提交运行。
+报告流水线 id/name、创建或修改结果、runId（已运行时）、state/status、失败或跳过阶段、日志证据与未验证部分。运行分享内容由 pipeline_run 的宿主观察器尽力回评来源会话；复用已有链接，不捏造链接也不为获取链接重跑。工具不可用、认证失败或版本缺能力时，明确区分“未保存”“已保存未运行”“已运行但未验证成功”，按工单流程报告。

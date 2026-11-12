@@ -95,6 +95,7 @@ it('renders the worker Pipeline verification section from the pipeline settings'
   const withDefault = SettingsSchema.parse({ pipeline: { defaultPipeline: 'deploy-verify' } })
   expect(pipelineSection(withDefault.pipeline).text).toContain('configured default pipeline "deploy-verify"')
   expect(pipelineSection(withDefault.pipeline).text).toContain('pipeline_run without the pipeline argument')
+  expect(pipelineSection(withDefault.pipeline).text).toContain('Inspect/save-only requests need no run. To verify a saved definition, run its id. For repository changes:')
   const withoutDefault = SettingsSchema.parse({})
   expect(pipelineSection(withoutDefault.pipeline).text).toContain('pipeline_list')
   expect(pipelineSection(withoutDefault.pipeline).text).not.toContain('configured default pipeline')

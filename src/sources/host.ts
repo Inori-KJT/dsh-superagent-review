@@ -46,6 +46,9 @@ export interface PipelinePort {
   config(): { prVerification: boolean; defaultPipeline: string; defaultEnvironments: string[]; defaultStrategy: string; waitTimeoutSeconds: number }
   run(pipelineId: string, body?: Record<string, unknown>): Promise<{ ok: true; accepted: true; runId: string; pipelineId: string; pipelineName: string }>
   status(runId: string): Promise<PipelineRunStatus>
+  /** Execution-record share content (the worktable's 执行记录 → 分享): the record id and an absolute run-link
+   *  URL, or null when unavailable (older worktable, lookup failure). Absent here for hosts without it. */
+  share?(runId: string): Promise<{ id: string; url: string } | null>
 }
 /** Application capabilities exposed to a Source kind for reading state, ingesting triggers, managing threads/tickets, and reporting health. */
 export interface SourceContext {

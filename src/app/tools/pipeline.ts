@@ -31,6 +31,11 @@ export interface WorktablePipelineService {
   /** Node (environment) list for the panel's default-target picker. Optional because the worktable's own service
    *  does not provide it yet: when absent, the HTTP fallback's `/api/worktable/pipeline` config read serves it. */
   environments?(): Promise<Array<{ id: string; name: string; ip?: string }>>
+  /** Execution-record share info, mirroring the worktable page's 执行记录 → 分享: `id` prefers the record's
+   *  global sequence number (`no`), `url` is absolute when the worktable's externalAccess is configured and a
+   *  site-relative path otherwise (resolved against `pipeline.baseUrl` by the caller). Optional: worktable
+   *  versions without this method simply yield no share content. */
+  share?(runId: string): Promise<{ ok: boolean; id?: string; path?: string; url?: string }>
 }
 
 /** Thrown by every pipeline tool when neither the in-process service nor the HTTP fallback is usable. */
@@ -184,6 +189,11 @@ class HttpPipelineBackend implements WorktablePipelineService {
     }), 'Pipeline cancel')
     return { ok: !!data.ok, state: data.state }
   }
+
+  async share(runId: string): Promise<{ ok: boolean; id?: string; path?: string; url?: string }> {
+    const query = new URLSearchParams({ runId: String(runId || '') })
+    return this.json(await this.request(`/api/worktable/pipeline/share?${query}`, { method: 'GET' }), 'Pipeline share')
+  }
 }
 
 function stageRows(entry: any): Array<{ id?: string; stage: string; status: string; dur?: unknown }> {
@@ -246,6 +256,20 @@ export class PipelineClient {
   status(runId: string): Promise<PipelineStatus> { return this.via(backend => backend.status(runId)) }
   log(runId: string, stageId: string, opts?: { revision?: number; sinceEnd?: number; tailLines?: number }) { return this.via(backend => backend.log(runId, stageId, opts)) }
   cancel(runId: string) { return this.via(backend => backend.cancel(runId)) }
+  /** Execution-record share content (`{id, url}`), or null when the backend does not provide it (older worktable)
+   *  or the lookup fails — share content is an optional enhancement, never a failure of the surrounding path.
+   *  A site-relative url (worktable externalAccess unset) is resolved against `pipeline.baseUrl`, the origin
+   *  of the same dsh web this client already authenticates against. */
+  async share(runId: string): Promise<{ id: string; url: string } | null> {
+    const svc = this.service()
+    const backend = typeof svc?.share === 'function' ? svc : this.http()
+    if (!backend || typeof backend.share !== 'function') return null
+    try {
+      const info = await backend.share(runId)
+      if (!info || info.ok !== true || typeof info.url !== 'string' || !info.url) return null
+      return { id: String(info.id ?? runId), url: new URL(info.url, this.settings().pipeline.baseUrl).toString() }
+    } catch { return null }
+  }
 }
 
 const RESERVED_HINT = 'The target nodes are reserved by other users; retry in 10-15 minutes after the reservation window ends, or report blocked if the run cannot wait.'

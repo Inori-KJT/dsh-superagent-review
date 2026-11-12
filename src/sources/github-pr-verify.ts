@@ -159,7 +159,14 @@ export async function waitForPrRun(ctx: SourceContext, run: PrVerifyRun, signal?
       catch (error) { log(`pipeline status of run ${run.runId} failed: ${String(error)}`) }
       if (status && (status.state === 'finished' || status.state === 'missing')) {
         if (status.state === 'missing') comment(ctx, key('pr-verify-missing', run.runId), run.pr, run.url, prVerifyMissingText(run))
-        else comment(ctx, key('pr-verify', run.runId), run.pr, run.url, prVerifyCommentText(run, status))
+        else {
+          // The execution record's share content (run link) is an optional enhancement: a missing or failed
+          // lookup degrades to the plain result comment rather than failing the comment itself.
+          let share: { id: string; url: string } | null = null
+          try { share = pipeline.share ? await pipeline.share(run.runId) : null }
+          catch (error) { log(`pipeline share of run ${run.runId} failed: ${String(error)}`) }
+          comment(ctx, key('pr-verify', run.runId), run.pr, run.url, prVerifyCommentText(run, status, share ?? undefined))
+        }
         forget(ctx, run.runId)
         return
       }
@@ -187,14 +194,20 @@ function forget(ctx: SourceContext, runId: string): void {
 }
 
 const short = (sha: string): string => sha.slice(0, 7)
-/** Builds the terminal result comment; a finished run without `status: 'success'` counts as failed. */
-export function prVerifyCommentText(run: PrVerifyRun, status: PipelineRunStatus): string {
+/** Builds the terminal result comment; a finished run without `status: 'success'` counts as failed.
+ *  With share content available, the worktable execution record's share text (pipeline name, record id, run
+ *  link — the 执行记录 → 分享 lines) is appended verbatim so the PR comment carries the same clickable link. */
+export function prVerifyCommentText(run: PrVerifyRun, status: PipelineRunStatus, share?: { id: string; url: string }): string {
   const head = `流水线验证${status.status === 'success' ? '通过' : '失败'}：「${run.pipelineName}」（运行 ${run.runId}，head ${short(run.sha)}）`
-  if (status.status !== 'success') {
-    const failed = (status.stages ?? []).filter(stage => stage.status === 'failed' || stage.status === 'aborted').map(stage => stage.stage)
-    return failed.length ? `${head}。失败阶段：${failed.slice(0, 10).join('、')}。` : `${head}。`
-  }
-  return `${head}。`
+  const body = (() => {
+    if (status.status !== 'success') {
+      const failed = (status.stages ?? []).filter(stage => stage.status === 'failed' || stage.status === 'aborted').map(stage => stage.stage)
+      return failed.length ? `${head}。失败阶段：${failed.slice(0, 10).join('、')}。` : `${head}。`
+    }
+    return `${head}。`
+  })()
+  if (!share) return body
+  return `${body}\n流水线名称：${run.pipelineName}\n流水线运行ID：${share.id}\n运行链接：${share.url}`
 }
 export function prVerifyWaitText(run: PrVerifyRun, seconds: number): string {
   return `流水线验证仍在运行：「${run.pipelineName}」（运行 ${run.runId}）已等待 ${seconds} 秒；结束后会补充结果。`

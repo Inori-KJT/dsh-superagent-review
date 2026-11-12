@@ -27,6 +27,26 @@ export interface SourceHost {
 }
 /** Display label, URL, and facts (`null` removes a fact) that a Source publishes on a Thread. */
 export interface ThreadDescription { label?: string; url?: string; facts?: Record<string, ThreadFact | null> }
+/** Status of one worktable pipeline run, as the automatic PR verification path needs it. */
+export interface PipelineRunStatus {
+  state: 'queued' | 'running' | 'finished' | 'missing'
+  status?: string
+  pipelineName?: string
+  stages?: Array<{ id?: string; stage: string; status: string }>
+  startedAt?: number
+  endedAt?: number
+}
+/**
+ * Runs and observes worktable pipelines from automatic (non-model) Source paths. A duck-typed port: the Runtime
+ * provides it over its shared pipeline client, and tests may omit it; structured so `host.ts` stays importable
+ * from the web panel without pulling in Node-only modules.
+ */
+export interface PipelinePort {
+  /** The pipeline settings the automatic paths read; a live snapshot, not a cached copy. */
+  config(): { prVerification: boolean; defaultPipeline: string; defaultEnvironments: string[]; defaultStrategy: string; waitTimeoutSeconds: number }
+  run(pipelineId: string, body?: Record<string, unknown>): Promise<{ ok: true; accepted: true; runId: string; pipelineId: string; pipelineName: string }>
+  status(runId: string): Promise<PipelineRunStatus>
+}
 /** Application capabilities exposed to a Source kind for reading state, ingesting triggers, managing threads/tickets, and reporting health. */
 export interface SourceContext {
   readonly deployment: Deployment
@@ -60,6 +80,8 @@ export interface SourceContext {
     threadClosed(thread: ThreadRef, outcome: 'merged' | 'closed', at: string): void
   }
   triggers: { get(id: string): Trigger | undefined; /** The newest Trigger on a Thread. */ latest(thread: string): Trigger | undefined }
+  /** Pipeline capability for automatic (non-model) verification paths; absent when the host provides none. */
+  readonly pipeline?: PipelinePort | undefined
   notify(message: OutboundMessage): void
   /** Reports the state of one of this kind's declared health entries; throws for undeclared entry names. */
   report(entry: string, health: Health): void

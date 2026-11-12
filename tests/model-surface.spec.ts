@@ -42,7 +42,9 @@ interface Skill { name: string; description: string; content: string }
 // verification paragraph and the generated Pipeline verification section. Translating the prompt files to
 // Chinese then shrank model-facing text (42,643 → 16,370 orchestrator prompt characters, 35,277 → 14,306
 // worker), so the budgets moved 59,000 → 33,000 and 44,000 → 23,800, again ~5% above baseline.
-const BUDGET: Record<Role, number> = { orchestrator: 33_000, worker: 23_800 }
+// pipeline_get/pipeline_save (create and read whole definitions) added 900 characters of worker tool
+// definitions, so the worker budget moved 23,800 → 25,000 against that new baseline.
+const BUDGET: Record<Role, number> = { orchestrator: 33_000, worker: 25_000 }
 const PROMPTS = 'prompts/, skills/', TOOLS = 'src/app/tools/', SESSIONS = 'src/app/sessions.ts'
 const NOTICES = 'src/app/notices.ts', LINKS = 'src/app/links.ts', ASSESSMENT = 'src/app/assessment.ts'
 const EXECUTOR = 'src/executor/dsh.ts', ERRORS = 'src/core/errors.ts'
@@ -357,14 +359,14 @@ it('collects both roles\' tools, prompts, skills and inputs', () => {
   expect([...toolsOf('worker').keys()].sort()).toEqual(['orchestrator_ack', 'orchestrator_read', 'orchestrator_report',
     'orchestrator_thread_follow',
     'orchestrator_thread_unrelated', 'orchestrator_trigger_handback',
-    'pipeline_list', 'pipeline_log', 'pipeline_run', 'pipeline_status', 'pipeline_wait'])
+    'pipeline_get', 'pipeline_list', 'pipeline_log', 'pipeline_run', 'pipeline_save', 'pipeline_status', 'pipeline_wait'])
   expect([...toolsOf('orchestrator').keys()]).toEqual(expect.arrayContaining(['orchestrator_route', 'orchestrator_eval_decide', 'orchestrator_reply']))
   // The one routing tool takes the place of four.
   for (const name of ['orchestrator_ticket_accept', 'orchestrator_ticket_attach', 'orchestrator_ticket_stop', 'orchestrator_trigger_ignore']) {
     expect(toolsOf('orchestrator').has(name)).toBe(false)
   }
   const wheres = new Set(surfaces.map(surface => surface.where))
-  for (const where of ['orchestrator prompt runtime/dispatch', 'worker prompt runtime/work', 'skill dsh-superagent-github', 'skill dsh-superagent-feishu',
+  for (const where of ['orchestrator prompt runtime/dispatch', 'worker prompt runtime/work', 'skill dsh-superagent-github', 'skill dsh-superagent-feishu', 'skill dsh-superagent-pipeline',
     'orchestrator prompt runtime/admission', 'orchestrator input candidate', 'orchestrator input worker_attention', 'orchestrator input worker_report',
     'orchestrator input thread_unrelated', 'orchestrator input ticket_ended', 'orchestrator input settings_saved', 'worker input assignment (explicit)',
     'worker input assignment (inferred)', 'worker input policy-changed', 'worker input resumed', 'worker input status',

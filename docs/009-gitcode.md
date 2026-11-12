@@ -24,8 +24,15 @@ Do not store the token in the Source's `cli` field. That field contains only the
 - Repository file reads, PR creation, inspection and closure through `gh api` or the compatible `gh pr create`, `gh pr view`, `gh pr list`, and `gh pr close` commands.
 - Ticket binding by branch and PR, PR merge/close observation, and isolated HTTPS git credentials for workers.
 - `DSH_SUPERAGENT_PLATFORM=gitcode` and `DSH_SUPERAGENT_GITHUB_PR_HEAD=refs/merge_requests/<number>/head` in the execution environment. The other `DSH_SUPERAGENT_GITHUB_*` variable names remain for compatibility.
+- Automatic PR verification of the default worktable pipeline (below).
 
 GitCode has no GitHub-compatible notifications API. The Source instead polls Issues, PRs and their comments incrementally. PR descriptions and subscribed PR Threads always use `/pulls/<number>`; unlike GitHub, GitCode does not expose PRs through `/issues/<number>`. Repository comment lists may omit `issue_url` and `html_url`; in that case `target.issue.number` identifies the conversation. With the repository-wide observation switches off, only content mentioning the agent is received. With them on, the corresponding content is received under the same Policy rules as GitHub. The first poll starts at the time GitCode is configured; it does not backfill old history.
+
+### Automatic PR verification
+
+With the Execution setting **Automatic PR verification** on and a **default pipeline** configured, each polling round lists the repository's open PRs (`pulls?state=open`, which carries each head SHA) and submits the default pipeline when a PR is new or its head SHA changed — that is, on PR open and on each push to its head branch. PRs authored by the agent account are excluded: the worker Session verifies its own delivery before reporting. The run carries the PR's head branch as the run branch, the configured default nodes and strategy, and the configured run attribution; it is submitted through the same in-process worktable service (or web API fallback) as worker verification, without a Session or model.
+
+The result is posted back as one comment on the PR conversation: pipeline name, run id, success or failure, and the failed stage names. Runs that exceed the wait timeout get a still-running comment, and their final result arrives as a later comment after a restart or a later poll re-attaches to the persisted run. The first poll after switching on baselines open PRs without running anything (no backfill); switching the setting off (or clearing the default pipeline) clears that baseline, so re-enabling starts over. While the setting is on, every polling round costs one additional `pulls?state=open` list call.
 
 The default-branch CI switch and its Policy admission row are GitHub-only. They are hidden for GitCode, and a stored `observeCi: true` is normalized to `false` when the configuration is read.
 

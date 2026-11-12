@@ -217,7 +217,7 @@ describe('settings integration', () => {
 
   it('parses legacy settings without a pipeline block by filling defaults', () => {
     const parsed = SettingsSchema.parse({ paused: true })
-    expect(parsed.pipeline).toEqual({ verification: true, defaultPipeline: '', defaultEnvironments: [], defaultStrategy: '',
+    expect(parsed.pipeline).toEqual({ verification: true, prVerification: false, defaultPipeline: '', defaultEnvironments: [], defaultStrategy: '',
       auth: { username: '', password: '' }, baseUrl: 'http://127.0.0.1:3051', by: 'superagent', waitTimeoutSeconds: 600 })
   })
 
@@ -243,9 +243,10 @@ describe('settings integration', () => {
   it('accepts the pipeline block over the management HTTP route', async () => {
     const revision = h.runtime.store.blockRevision('pipeline')
     const current = h.runtime.settings.block('pipeline').value as PipelineConfig
-    const response = await h.api('PUT', 'settings/pipeline', { value: { ...current, by: 'svc-bot' }, revision })
+    const response = await h.api('PUT', 'settings/pipeline', { value: { ...current, by: 'svc-bot', prVerification: true }, revision })
     expect(response.status).toBe(200)
     expect((h.runtime.settings.block('pipeline').value as PipelineConfig).by).toBe('svc-bot')
+    expect((h.runtime.settings.block('pipeline').value as PipelineConfig).prVerification).toBe(true)
   })
 
   it('registers the five pipeline tools on a worker Session and keeps them off the main Session', async () => {

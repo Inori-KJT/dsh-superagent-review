@@ -413,6 +413,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/policy.spec.ts` | Source scope, the gate, the admission table, Mandate revalidation, the Policy version, settings migrations and assessment outcomes |
 | `tests/registry.spec.ts` | `SourceRegistry`: instances, validation, Policy parts, Channels and Thread context |
 | `tests/sources.spec.ts` | The Feishu and GitHub Sources on a `SourceContext`: translation, polls and read positions, the pull request rules, health |
+| `tests/github-pr-verify.spec.ts` | Automatic PR verification: the first-round baseline, submission bodies and exclusions, reservation and unavailability handling, retries, result comments (success, failure, still-running, missing), aborts and restart re-attach, and the polling-round integration |
 | `tests/commands.spec.ts` | CLI calls as the deployment's accounts, the Channels' answers, and repository-scoped GitHub calls |
 | `tests/gitcode-cli.spec.ts` | `scripts/gitcode-gh`: API normalization, notification-free list aggregation, PR operations and local credentials |
 | `tests/feishu-read.spec.ts`, `tests/github-read.spec.ts` | Feishu and GitHub reads |

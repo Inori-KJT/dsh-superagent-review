@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Store } from '../src/app/store.ts'
-import { Prompts, builtInBase, composePrompt, defaultPrompts, pipelineSection, policySection, promptParts, type PromptConfig } from '../src/app/prompts.ts'
+import { Prompts, builtInBase, builtInParts, composePrompt, defaultPrompts, pipelineSection, policySection, promptParts, type PromptConfig } from '../src/app/prompts.ts'
 import { USER_ERRORS, UserError } from '../src/core/index.ts'
 import { KV } from '../src/kv.ts'
 import { SettingsSchema, policyVersion } from '../src/policy.ts'
@@ -111,6 +111,17 @@ it('renders the worker Pipeline verification section from the pipeline settings'
   expect(pipelineSection(withRunDefaults.pipeline).text).toContain('omit those arguments instead of repeating the defaults')
   expect(pipelineSection(withoutDefault.pipeline).text).not.toContain('default nodes')
   expect(pipelineSection(withoutDefault.pipeline).text).not.toContain('deploy strategy')
+})
+
+it('attributes pipelines superagent creates to superagent as owner and creator, never to the requester', () => {
+  const work = builtInParts()['runtime/work'].text
+  expect(work).toContain('superagent 创建的流水线拥有者与创建者都是 superagent：owner 固定填 superagent')
+  expect(work).not.toContain('把 owner 设为提出请求的人')
+  const skill = builtInParts()['skill/pipeline'].text
+  expect(skill).toContain('新建时 owner 固定填 superagent')
+  expect(skill).toContain('"owner":"superagent"')
+  expect(skill).not.toContain('"owner":"requester"')
+  expect(skill).not.toContain('owner 取请求者')
 })
 
 it('rejects unknown keys, built-in skill names and oversized configuration before persisting', () => {

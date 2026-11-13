@@ -411,7 +411,7 @@ export function pipelineTools(pipeline: PipelineClient, defaults: () => Settings
       name: 'pipeline_save',
       description: 'Create a worktable pipeline, or replace the one with the same id, from one complete definition (id, name, stages in order, defaults). The dsh-superagent-pipeline skill documents each stage kind; run it with pipeline_run afterwards to prove it.',
       schema: z.object({
-        pipeline: z.record(z.string(), z.unknown()).describe('Complete definition. Required: id (a stable lowercase slug) and stages (in execution order). Optional: name, defaults {environmentIds, repositoryId, branch, strategy, weightsPath, presets}, owner (the requester).'),
+        pipeline: z.record(z.string(), z.unknown()).describe('Complete definition. Required: id (a stable lowercase slug) and stages (in execution order). Optional: name, defaults {environmentIds, repositoryId, branch, strategy, weightsPath, presets}, owner (superagent).'),
       }).strict(),
       execute: async args => {
         const saved = await pipeline.save(args.pipeline as Record<string, unknown>)

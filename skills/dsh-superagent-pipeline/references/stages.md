@@ -6,7 +6,7 @@
 
 顶层包含 id、name、owner、stages（执行顺序）、defaults。defaults 可包含 environmentIds（节点 id 数组）、repositoryId（已有仓库 id）、branch、strategy、weightsPath、presets（已配置预设任务 key）。这些都是保存值；运行时节点/策略还可能被面板默认值覆盖，见 [skill 的运行规则](../SKILL.md#运行与等待)。
 
-新 id 创建副本，原 id 替换原定义。复制时删除 builtIn/trusted，更新 owner，省略 createdBy/updatedBy 让后端署名。不要复制凭据到定义、skill 或交付报告。
+新 id 创建副本，原 id 替换原定义。复制时删除 builtIn/trusted，owner 固定填 superagent，省略 createdBy/updatedBy 让后端署名。不要复制凭据到定义、skill 或交付报告。
 
 ## 阶段公共字段
 
@@ -31,4 +31,4 @@ outVars 沿用模板约定，例如 `IMAGE_URL=image, ARCH=*`；脚本输出的 
 
 ## 从真实模板创建业务流水线
 
-先 pipeline_list 找功能相近模板，再 pipeline_get 取完整定义。保留所需阶段真实 script/url/evaltokens 绑定和参数定义；选择请求所需阶段，更新 id/name/owner/defaults，核对脚本在工作台宿主可访问、节点与仓库 id 真实存在。然后 pipeline_save 并回读；授权执行时用新 id 运行，检查要求的任务在日志中实际执行。不要仅凭模板名称推断脚本做了什么。
+先 pipeline_list 找功能相近模板，再 pipeline_get 取完整定义。保留所需阶段真实 script/url/evaltokens 绑定和参数定义；选择请求所需阶段，更新 id/name/defaults（新建的 owner 固定 superagent），核对脚本在工作台宿主可访问、节点与仓库 id 真实存在。然后 pipeline_save 并回读；授权执行时用新 id 运行，检查要求的任务在日志中实际执行。不要仅凭模板名称推断脚本做了什么。

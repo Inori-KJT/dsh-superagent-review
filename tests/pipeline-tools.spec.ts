@@ -592,6 +592,12 @@ describe('pipeline_get and pipeline_save', () => {
     await expect(tool(client, 'pipeline_save')({ pipeline: { id: 'x' } })).rejects.toThrow(/cannot save pipeline definitions/i)
   })
 
+  it('describes pipeline_save\'s owner as superagent, matching the skill text', () => {
+    const save = pipelineTools(new PipelineClient(fakeCtx(undefined), () => settings()), defaults).find(item => item.name === 'pipeline_save')!
+    expect(String((save.schema as unknown as { shape: { pipeline: { description?: unknown } } }).shape.pipeline.description))
+      .toContain('owner (superagent)')
+  })
+
   it('reads and upserts through the HTTP fallback with the editor route and its base definition', async () => {
     const calls: Array<{ method: string; url: string; body?: string }> = []
     const existing = { id: 'pl-1', name: '部署验证', stages: [{ id: 's1', name: '检查', kind: 'simulate' }], defaults: {} }
@@ -689,5 +695,6 @@ it('executes the skill examples through the real tool schemas and a stateful pip
   expect(results.get('pipeline_status')).toMatchObject([{ state: 'queued' }, { state: 'finished', status: 'success' }])
   expect(results.get('pipeline_log')).toMatchObject([{ available: true, text: 'running log' }, { available: false, archive, logFile }])
   expect(saved?.stages).toEqual([expect.objectContaining({ id: 'smoke', kind: 'simulate' })])
+  expect(saved).toMatchObject({ id: 'agent-smoke-demo', owner: 'superagent' })
   expect(submitted).toEqual([saved?.id])
 })

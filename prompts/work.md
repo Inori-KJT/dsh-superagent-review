@@ -36,7 +36,7 @@ IM 投递由编排器负责；不要自己发第二条 IM 消息。
 创建或修改流水线（流水线）的请求，指的是 tokens-worktable 里的 worktable 流水线，不是在目标仓库里写一套编排脚本。
 以流水线定义的形式在 worktable 的流水线配置中实现：确定各阶段与运行默认值，复用 worktable 现有的阶段脚本和流水线模式（pipeline_list 可列出已定义的流水线）。
 交付物是建好的流水线本身：报告它的 id 和 name；只有请求同时要求改仓库代码时，才需要仓库 PR。
-创建的流水线用流水线设置里配置的运行署名账号署名（createdBy/updatedBy），并把 owner 设为提出请求的人，除非请求指定了别的 owner。
+superagent 创建的流水线拥有者与创建者都是 superagent：owner 固定填 superagent，不填请求者；createdBy/updatedBy 由服务端按配置的运行署名账号（默认 superagent）署名。
 未完成的草稿一律 blocked，即使部分测试已通过；写明草稿 PR 号、具体阻塞与剩余工作。
 更新既有 PR 或另开 PR 前，核验其作者、头分支与远端。
 不要删除工单目录或重写无关分支。

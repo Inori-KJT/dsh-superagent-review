@@ -16,8 +16,8 @@ description: Use tokens-worktable pipelines from Superagent to find or create de
 ## 创建或修改定义
 
 1. 查重并读取可复用的定义。新建用未占用的小写 slug；修改时先 pipeline_get，保留无关字段，再提交完整定义。pipeline_save 对相同 id 是整条替换，不是局部补丁。
-2. 设置 name 和运行 defaults，新建时 owner 取请求者或其明确指定的人；修改时保留原 owner，除非请求要求变更。createdBy/updatedBy 由服务端按配置的运行署名账号填写。复用已有阶段的真实脚本或服务绑定，按需求安排顺序与参数；详细字段和陷阱见 [阶段定义参考](references/stages.md)。
-3. 调 pipeline_save，然后 pipeline_get 回读核验。保存成功只说明定义已落盘。复制内置/可信流水线时用新 id，去掉 builtIn/trusted 标志，设置新 owner；403 不提升权限重试。409 冲突先重新读取，与本次意图合并后再保存，保留他人更新。
+2. 设置 name 和运行 defaults，新建时 owner 固定填 superagent——superagent 创建的流水线拥有者与创建者都是 superagent，不填请求者的名字；修改时保留原 owner，除非请求要求变更。createdBy/updatedBy 由服务端按配置的运行署名账号（默认 superagent）填写。复用已有阶段的真实脚本或服务绑定，按需求安排顺序与参数；详细字段和陷阱见 [阶段定义参考](references/stages.md)。
+3. 调 pipeline_save，然后 pipeline_get 回读核验。保存成功只说明定义已落盘。复制内置/可信流水线时用新 id，去掉 builtIn/trusted 标志，owner 固定填 superagent；403 不提升权限重试。409 冲突先重新读取，与本次意图合并后再保存，保留他人更新。
 4. 请求包含执行验证时，对刚保存的 id 调 pipeline_run，再 pipeline_wait；只要求创建/保存或明确不执行时，交付“已保存、未运行”。运行前核对实际节点、分支、部署策略和阶段作用；仅允许在请求授权范围内执行。simulate 成功只验证编排通路，不证明真实测试或部署通过。
 
 缺少真实绑定时说明缺少哪些脚本、节点或任务信息。不要用模拟阶段替代用户要求的测试，也不要直接改工作台存储文件绕过接口。旧 worktable 服务即使能 list/run，也可能缺 get/save：以工具错误为准，报告需要升级的能力，不声称已经创建。
@@ -51,11 +51,11 @@ archive/logFile 属于工作台服务端；只有 worker 可访问该文件系�
 
 ## 调用示例
 
-以下是工具名与 JSON 参数。最小示例只验证编排，不代替真实业务阶段；实际执行前把示例 id 换成已查重的唯一 id、owner 换成请求者，并核对全局清理任务。只查询时执行 list/get/status/log 即可，不调用 save/run。
+以下是工具名与 JSON 参数。最小示例只验证编排，不代替真实业务阶段；实际执行前把示例 id 换成已查重的唯一 id，owner 保持 superagent，并核对全局清理任务。只查询时执行 list/get/status/log 即可，不调用 save/run。
 
 ```text
 pipeline_list({})
-pipeline_save({"pipeline":{"id":"agent-smoke-demo","name":"Agent 编排冒烟","owner":"requester","defaults":{"environmentIds":[],"presets":[]},"stages":[{"id":"smoke","name":"编排冒烟","kind":"simulate","dur":1,"skip":false,"timeout":30,"parallel":false,"sub":[],"sched":{}}]}})
+pipeline_save({"pipeline":{"id":"agent-smoke-demo","name":"Agent 编排冒烟","owner":"superagent","defaults":{"environmentIds":[],"presets":[]},"stages":[{"id":"smoke","name":"编排冒烟","kind":"simulate","dur":1,"skip":false,"timeout":30,"parallel":false,"sub":[],"sched":{}}]}})
 pipeline_get({"pipeline":"agent-smoke-demo"})
 pipeline_run({"pipeline":"agent-smoke-demo","environments":[],"presets":[]})
 pipeline_status({"run_id":"<runId>"})
@@ -65,7 +65,7 @@ pipeline_status({"run_id":"<runId>"})
 pipeline_log({"run_id":"<runId>","stage":"编排冒烟","tail_lines":200})
 ```
 
-`<runId>` 必须替换成 pipeline_run 的实际返回值。历史阶段行可能只有 stage 名称，因此最后一条日志示例按名称查询。真实分支验证可在 run 时加 `branch`；自定义业务流水线先读取已有定义，复用真实阶段绑定，修改 id/name/owner/defaults 和必要阶段后保存，不能直接把本例改名当成交付。
+`<runId>` 必须替换成 pipeline_run 的实际返回值。历史阶段行可能只有 stage 名称，因此最后一条日志示例按名称查询。真实分支验证可在 run 时加 `branch`；自定义业务流水线先读取已有定义，复用真实阶段绑定，修改 id/name/defaults（owner 固定 superagent）和必要阶段后保存，不能直接把本例改名当成交付。
 
 ## 交付
 

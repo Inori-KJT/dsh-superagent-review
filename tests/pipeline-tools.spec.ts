@@ -131,6 +131,24 @@ describe('in-process service backend', () => {
     expect(log).toMatchObject({ available: false, archive: '/arc/run-1', logFile: '/arc/run-1/run-1-01-测试.log' })
     expect(String(log.hint)).toContain('archive')
   })
+  it.each(['queued', 'running', 'finished'] as const)('queries the whole run directory without a stage while %s', async state => {
+    const status = vi.fn().mockResolvedValue({ state, source: 'live', archive: '/arc/whole-run' })
+    const log = vi.fn()
+    const client = new PipelineClient(fakeCtx(fakeService({ status, log })), () => settings())
+    const definition = pipelineTools(client, defaults).find(t => t.name === 'pipeline_log')!
+    const args = definition.schema.parse({ run_id: 'svc-run-1' })
+    await expect(definition.execute(args, new AbortController().signal))
+      .resolves.toEqual({ archive: '/arc/whole-run', state })
+    expect(log).not.toHaveBeenCalled()
+    expect(status).toHaveBeenCalledExactlyOnceWith('svc-run-1')
+  })
+
+  it('returns an explicit null directory if no archive was recorded', async () => {
+    const client = new PipelineClient(fakeCtx(fakeService({ async status() { return { state: 'missing', source: 'live' } } })), () => settings())
+    await expect(tool(client, 'pipeline_log')({ run_id: 'gone' }))
+      .resolves.toEqual({ archive: null, state: 'missing' })
+  })
+
   it.each(['running', 'queued'] as const)('recovers archive when a %s run exits during log lookup', async state => {
     const status = vi.fn()
       .mockResolvedValueOnce({ state, source: 'live', stages: [{ id: 's1', stage: '测试', status: state }] })
@@ -166,7 +184,7 @@ describe('in-process service backend', () => {
     const client = new PipelineClient(fakeCtx(fakeService({ status, async log() { return null } })), () => settings())
     const result = await tool(client, 'pipeline_log')({ run_id: 'gone', stage: 's1' })
     expect(result).toMatchObject({ available: false })
-    expect(result).not.toHaveProperty('archive')
+    expect(result).toHaveProperty('archive', null)
     expect(status).toHaveBeenCalledTimes(1)
   })
 })
@@ -202,6 +220,25 @@ describe('HTTP fallback backend', () => {
     expect(result).toMatchObject({ available: false, archive: '/arc/http' })
     if (mode !== 'finished') expect(result).toHaveProperty('logFile', '/arc/http/test.log')
     expect(snapshots).toBe(mode === 'exit-during-read' ? 2 : 1)
+  })
+
+  it.each(['running', 'finished', 'history'])('queries the whole archive directory over HTTP for %s', async mode => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/auth/login')) return new Response(null, { status: 302,
+        headers: { 'set-cookie': 'dsh_auth=session; Path=/; HttpOnly' } })
+      if (url.endsWith('/pipeline/queue')) return jsonResponse(200, { server: {
+        runs: mode === 'running' ? [{ id: 'api-1', archive: '/arc/whole-run' }] : [],
+        finished: mode === 'finished' ? [{ id: 'api-1', archive: '/arc/whole-run', status: 'success' }] : [],
+      } })
+      if (url.endsWith('/pipeline')) return jsonResponse(200, { history: [
+        { runId: 'api-1', archive: '/arc/whole-run', status: 'success' },
+      ] })
+      throw new Error(`Unexpected request: ${url}`)
+    }))
+    const client = new PipelineClient(fakeCtx(), () => settings({ auth: { username: 'bot', password: 'secret' } }))
+    await expect(tool(client, 'pipeline_log')({ run_id: 'api-1' }))
+      .resolves.toEqual({ archive: '/arc/whole-run', state: mode === 'running' ? 'running' : 'finished' })
   })
 
   it('logs in with a form post, caches the bearer token, and re-logins once on a 401', async () => {

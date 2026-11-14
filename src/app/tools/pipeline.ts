@@ -464,7 +464,7 @@ export function pipelineTools(pipeline: PipelineClient, defaults: () => Settings
     }),
     tool({
       name: 'pipeline_log',
-      description: 'Tail the log of one stage of a running pipeline run (live only). After it finishes, read the archived task logs under the `archive` directory from pipeline_status or this tool.',
+      description: 'Tail one stage log and return the run `archive` directory, including after the pipeline exits. Live text is available only while running; after exit, read the returned archive and stage `logFile` for full logs.',
       schema: z.object({
         run_id: z.string().min(1),
         stage: z.string().min(1).describe('Stage id, or stage name from pipeline_status.'),
@@ -475,11 +475,17 @@ export function pipelineTools(pipeline: PipelineClient, defaults: () => Settings
         const rows = Array.isArray(status.stages) ? status.stages : []
         const row = rows.find(r => r.id === args.stage || r.stage === args.stage)
         const stageId = row && row.id ? row.id : args.stage
-        const archive = status.archive ? { archive: status.archive } : {}
-        const archived = row && row.logFile ? { logFile: row.logFile } : {}
         const log = await pipeline.log(args.run_id, stageId, { tailLines: args.tail_lines })
+        // The run can exit between status() and log(): refresh once after losing the live log.
+        // Keep the earlier metadata if the run has meanwhile disappeared from retained history.
+        const latest = !log && (status.state === 'running' || status.state === 'queued')
+          ? await pipeline.status(args.run_id) : status
+        const latestRow = latest.stages?.find(r => r.id === stageId || r.stage === args.stage || r.stage === row?.stage)
+        const archive = latest.archive || status.archive ? { archive: latest.archive || status.archive } : {}
+        const logFile = latestRow?.logFile || row?.logFile
+        const archived = logFile ? { logFile } : {}
         if (!log) return { available: false, ...archive, ...archived, hint: 'No live log for this stage: the run may have finished or the stage is unknown. When the run has an archive directory, read the full stage logs there (run-<tag>-NN-<stage>.log per stage and the run-<tag>.log summary); a finished run\'s stage rows also name their logFile.' }
-        return { available: true, ...archive, ...(log.text !== undefined ? { text: log.text } : { append: log.append }), truncated: log.truncated, revision: log.revision }
+        return { available: true, ...archive, ...archived, ...(log.text !== undefined ? { text: log.text } : { append: log.append }), truncated: log.truncated, revision: log.revision }
       },
     }),
     tool({

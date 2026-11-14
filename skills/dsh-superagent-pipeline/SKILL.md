@@ -45,7 +45,7 @@ pipeline_status 单次查询已有 runId；pipeline_wait 返回相同状态信�
 
 只有 state 为 finished 且 status 为 success 才能报告运行成功，还需检查要求的阶段是否实际执行，不能把 skipped 当作测试通过。stages 行包含阶段 id（存在时）、stage 名称、status、dur。短期内存窗口过后状态会回退落盘历史，source 标明 live/history；HTTP 回退仅检索最近 100 条历史，较旧运行可能返回 missing。
 
-运行中用 pipeline_log，stage 优先传 stages 中的 id，也可传精确名称；tail_lines 为 1–2000，默认 200。available:false 表示没有实时日志，不代表没有执行。结束后从 status 或 log 返回的 archive（归档目录）及阶段 logFile 找完整日志，优先读取返回的准确路径；目录通常有 `run-<tag>-NN-<阶段名>.log`、汇总 `run-<tag>.log` 和 profile JSON。每阶段一个日志文件，不自行猜测文件名或路径。
+pipeline_log 不论运行中或结束后均返回整个运行的 archive 归档目录；只传 run_id 时返回 {archive, state}，无需指定阶段或读取实时日志，没有归档记录时 archive 为 null。需要阶段日志时，stage 优先传 stages 中的 id，也可传精确名称；tail_lines 为 1–2000，默认 200。available:false 表示没有实时日志，不代表没有执行。结束后从 status 或 log 返回的 archive（归档目录）及阶段 logFile 找完整日志，优先读取返回的准确路径；目录通常有 `run-<tag>-NN-<阶段名>.log`、汇总 `run-<tag>.log` 和 profile JSON。每阶段一个日志文件，不自行猜测文件名或路径。
 
 archive/logFile 属于工作台服务端；只有 worker 可访问该文件系统时才用文件工具读取。远程 HTTP 后端路径不能当作本机路径；无法读取时给出 runId/路径及限制，请有权限的人从执行记录取日志，不编造内容。失败先读失败阶段日志，判断需要修定义、脚本还是仓库代码；按已授权范围修复后重跑。
 

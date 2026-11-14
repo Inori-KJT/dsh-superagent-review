@@ -464,14 +464,15 @@ export function pipelineTools(pipeline: PipelineClient, defaults: () => Settings
     }),
     tool({
       name: 'pipeline_log',
-      description: 'Tail one stage log and return the run `archive` directory, including after the pipeline exits. Live text is available only while running; after exit, read the returned archive and stage `logFile` for full logs.',
+      description: 'Return the whole run archive, running or finished (null if unrecorded). Without stage: {archive,state}; with stage: also live logs or archived logFile.',
       schema: z.object({
         run_id: z.string().min(1),
-        stage: z.string().min(1).describe('Stage id, or stage name from pipeline_status.'),
+        stage: z.string().min(1).optional().describe('Stage id/name; omit for run archive.'),
         tail_lines: z.number().int().min(1).max(2000).default(200),
       }).strict(),
       execute: async args => {
         const status = await pipeline.status(args.run_id)
+        if (!args.stage) return { archive: status.archive || null, state: status.state }
         const rows = Array.isArray(status.stages) ? status.stages : []
         const row = rows.find(r => r.id === args.stage || r.stage === args.stage)
         const stageId = row && row.id ? row.id : args.stage
@@ -481,7 +482,7 @@ export function pipelineTools(pipeline: PipelineClient, defaults: () => Settings
         const latest = !log && (status.state === 'running' || status.state === 'queued')
           ? await pipeline.status(args.run_id) : status
         const latestRow = latest.stages?.find(r => r.id === stageId || r.stage === args.stage || r.stage === row?.stage)
-        const archive = latest.archive || status.archive ? { archive: latest.archive || status.archive } : {}
+        const archive = { archive: latest.archive || status.archive || null }
         const logFile = latestRow?.logFile || row?.logFile
         const archived = logFile ? { logFile } : {}
         if (!log) return { available: false, ...archive, ...archived, hint: 'No live log for this stage: the run may have finished or the stage is unknown. When the run has an archive directory, read the full stage logs there (run-<tag>-NN-<stage>.log per stage and the run-<tag>.log summary); a finished run\'s stage rows also name their logFile.' }

@@ -78,6 +78,12 @@ function archiveOf(entry: any): { archive?: string } {
   return entry && typeof entry.archive === 'string' && entry.archive ? { archive: entry.archive } : {}
 }
 
+/** Public tool responses name the directory logs_archive; keep the worktable wire contract intact. */
+function toolStatus(status: PipelineStatus) {
+  const { archive, ...rest } = status
+  return { ...rest, ...(archive ? { logs_archive: archive } : {}) }
+}
+
 /** HTTP fallback backend for the worktable web API (dsh-auth-gate password mode).
  *  Logs in through the form login once, caches the session bearer token, and re-logins once on a 401.
  *  The password is read at login time and never appears in return values, logs or error messages. */
@@ -458,13 +464,13 @@ export function pipelineTools(pipeline: PipelineClient, defaults: () => Settings
     }),
     tool({
       name: 'pipeline_status',
-      description: 'One-shot status of a pipeline run: queued/running/finished/missing with per-stage rows (live or from stored history). It also carries `archive`, the run archive directory (summary, profile json and every stage task log); history stage rows carry their archived `logFile`. Never poll it in a loop—use pipeline_wait.',
+      description: 'One-shot status of a pipeline run: queued/running/finished/missing with per-stage rows (live or from stored history). Includes `logs_archive` (whole run directory); history stages carry `logFile`. Never poll it in a loop—use pipeline_wait.',
       schema: z.object({ run_id: z.string().min(1) }).strict(),
-      execute: async args => pipeline.status(args.run_id),
+      execute: async args => toolStatus(await pipeline.status(args.run_id)),
     }),
     tool({
       name: 'pipeline_log',
-      description: 'Return the whole run archive, running or finished (null if unrecorded). Without stage: {archive,state}; with stage: also live logs or archived logFile.',
+      description: 'Return the whole run archive, running or finished (null if unrecorded). Without stage: {logs_archive,state}; with stage: also live logs or archived logFile.',
       schema: z.object({
         run_id: z.string().min(1),
         stage: z.string().min(1).optional().describe('Stage id/name; omit for run archive.'),
@@ -472,7 +478,7 @@ export function pipelineTools(pipeline: PipelineClient, defaults: () => Settings
       }).strict(),
       execute: async args => {
         const status = await pipeline.status(args.run_id)
-        if (!args.stage) return { archive: status.archive || null, state: status.state }
+        if (!args.stage) return { logs_archive: status.archive || null, state: status.state }
         const rows = Array.isArray(status.stages) ? status.stages : []
         const row = rows.find(r => r.id === args.stage || r.stage === args.stage)
         const stageId = row && row.id ? row.id : args.stage
@@ -482,10 +488,10 @@ export function pipelineTools(pipeline: PipelineClient, defaults: () => Settings
         const latest = !log && (status.state === 'running' || status.state === 'queued')
           ? await pipeline.status(args.run_id) : status
         const latestRow = latest.stages?.find(r => r.id === stageId || r.stage === args.stage || r.stage === row?.stage)
-        const archive = { archive: latest.archive || status.archive || null }
+        const archive = { logs_archive: latest.archive || status.archive || null }
         const logFile = latestRow?.logFile || row?.logFile
         const archived = logFile ? { logFile } : {}
-        if (!log) return { available: false, ...archive, ...archived, hint: 'No live log for this stage: the run may have finished or the stage is unknown. When the run has an archive directory, read the full stage logs there (run-<tag>-NN-<stage>.log per stage and the run-<tag>.log summary); a finished run\'s stage rows also name their logFile.' }
+        if (!log) return { available: false, ...archive, ...archived, hint: 'No live log for this stage: the run may have finished or the stage is unknown. When logs_archive is set, read the full stage logs there (run-<tag>-NN-<stage>.log per stage and the run-<tag>.log summary); a finished run\'s stage rows also name their logFile.' }
         return { available: true, ...archive, ...archived, ...(log.text !== undefined ? { text: log.text } : { append: log.append }), truncated: log.truncated, revision: log.revision }
       },
     }),
@@ -503,8 +509,8 @@ export function pipelineTools(pipeline: PipelineClient, defaults: () => Settings
         let wait = 2000
         for (;;) {
           const st = await pipeline.status(args.run_id)
-          if (st.state === 'finished' || st.state === 'missing') return { ...st, waited_seconds: Math.round((Date.now() - started) / 1000) }
-          const archive = st.archive ? { archive: st.archive } : {}
+          if (st.state === 'finished' || st.state === 'missing') return { ...toolStatus(st), waited_seconds: Math.round((Date.now() - started) / 1000) }
+          const archive = st.archive ? { logs_archive: st.archive } : {}
           if (signal?.aborted) return { aborted: true, state: st.state, ...archive }
           if (Date.now() + wait > deadline) return { timeout: true, state: st.state, waited_seconds: Math.round((Date.now() - started) / 1000), ...archive }
           await interruptible(wait, signal)

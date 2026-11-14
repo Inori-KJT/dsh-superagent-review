@@ -126,11 +126,33 @@ describe('in-process service backend', () => {
     })
     const client = new PipelineClient(fakeCtx(service), () => settings())
     const status = await tool(client, 'pipeline_status')({ run_id: 'svc-run-1' }) as Record<string, unknown>
-    expect(status).toMatchObject({ state: 'finished', archive: '/arc/run-1' })
+    expect(status).toMatchObject({ state: 'finished', logs_archive: '/arc/run-1' })
     const log = await tool(client, 'pipeline_log')({ run_id: 'svc-run-1', stage: '测试' }) as Record<string, unknown>
-    expect(log).toMatchObject({ available: false, archive: '/arc/run-1', logFile: '/arc/run-1/run-1-01-测试.log' })
-    expect(String(log.hint)).toContain('archive')
+    expect(log).toMatchObject({ available: false, logs_archive: '/arc/run-1', logFile: '/arc/run-1/run-1-01-测试.log' })
+    expect(String(log.hint)).toContain('logs_archive')
   })
+  it.each(['running', 'finished'] as const)('renames archive in status and terminal wait responses for %s', async state => {
+    const client = new PipelineClient(fakeCtx(fakeService({ async status() {
+      return { state, source: 'live', archive: '/arc/run' }
+    } })), () => settings())
+    const status = await tool(client, 'pipeline_status')({ run_id: 'svc-run-1' })
+    expect(status).toMatchObject({ state, logs_archive: '/arc/run' })
+    expect(status).not.toHaveProperty('archive')
+    const result = await tool(client, 'pipeline_wait')({ run_id: 'svc-run-1', timeout_seconds: 1 })
+    expect(result).toMatchObject({ state, logs_archive: '/arc/run' })
+    expect(result).not.toHaveProperty('archive')
+  })
+
+  it('renames archive on aborted waits', async () => {
+    const client = new PipelineClient(fakeCtx(fakeService({ async status() {
+      return { state: 'running', source: 'live', archive: '/arc/run' }
+    } })), () => settings())
+    const abort = new AbortController()
+    abort.abort()
+    const result = await tool(client, 'pipeline_wait')({ run_id: 'svc-run-1' }, abort.signal)
+    expect(result).toEqual({ aborted: true, state: 'running', logs_archive: '/arc/run' })
+  })
+
   it.each(['queued', 'running', 'finished'] as const)('queries the whole run directory without a stage while %s', async state => {
     const status = vi.fn().mockResolvedValue({ state, source: 'live', archive: '/arc/whole-run' })
     const log = vi.fn()
@@ -138,7 +160,7 @@ describe('in-process service backend', () => {
     const definition = pipelineTools(client, defaults).find(t => t.name === 'pipeline_log')!
     const args = definition.schema.parse({ run_id: 'svc-run-1' })
     await expect(definition.execute(args, new AbortController().signal))
-      .resolves.toEqual({ archive: '/arc/whole-run', state })
+      .resolves.toEqual({ logs_archive: '/arc/whole-run', state })
     expect(log).not.toHaveBeenCalled()
     expect(status).toHaveBeenCalledExactlyOnceWith('svc-run-1')
   })
@@ -146,7 +168,7 @@ describe('in-process service backend', () => {
   it('returns an explicit null directory if no archive was recorded', async () => {
     const client = new PipelineClient(fakeCtx(fakeService({ async status() { return { state: 'missing', source: 'live' } } })), () => settings())
     await expect(tool(client, 'pipeline_log')({ run_id: 'gone' }))
-      .resolves.toEqual({ archive: null, state: 'missing' })
+      .resolves.toEqual({ logs_archive: null, state: 'missing' })
   })
 
   it.each(['running', 'queued'] as const)('recovers archive when a %s run exits during log lookup', async state => {
@@ -157,7 +179,7 @@ describe('in-process service backend', () => {
     const log = vi.fn().mockResolvedValue(null)
     const client = new PipelineClient(fakeCtx(fakeService({ status, log })), () => settings())
     await expect(tool(client, 'pipeline_log')({ run_id: 'svc-run-1', stage: 's1', tail_lines: 50 }))
-      .resolves.toMatchObject({ available: false, archive: '/arc/exited', logFile: '/arc/exited/test.log' })
+      .resolves.toMatchObject({ available: false, logs_archive: '/arc/exited', logFile: '/arc/exited/test.log' })
     expect(status).toHaveBeenCalledTimes(2)
     expect(log).toHaveBeenCalledWith('svc-run-1', 's1', { tailLines: 50 })
   })
@@ -166,7 +188,7 @@ describe('in-process service backend', () => {
     const status = vi.fn().mockResolvedValue({ state: 'running', source: 'live', archive: '/arc/live' })
     const client = new PipelineClient(fakeCtx(fakeService({ status })), () => settings())
     await expect(tool(client, 'pipeline_log')({ run_id: 'svc-run-1', stage: 's1' }))
-      .resolves.toMatchObject({ available: true, archive: '/arc/live', text: 'tail' })
+      .resolves.toMatchObject({ available: true, logs_archive: '/arc/live', text: 'tail' })
     expect(status).toHaveBeenCalledTimes(1)
   })
 
@@ -176,7 +198,7 @@ describe('in-process service backend', () => {
       .mockResolvedValueOnce({ state: 'missing', source: 'live' })
     const client = new PipelineClient(fakeCtx(fakeService({ status, async log() { return null } })), () => settings())
     await expect(tool(client, 'pipeline_log')({ run_id: 'svc-run-1', stage: 's1' }))
-      .resolves.toMatchObject({ available: false, archive: '/arc/known' })
+      .resolves.toMatchObject({ available: false, logs_archive: '/arc/known' })
   })
 
   it('does not invent archive paths for missing runs', async () => {
@@ -184,7 +206,7 @@ describe('in-process service backend', () => {
     const client = new PipelineClient(fakeCtx(fakeService({ status, async log() { return null } })), () => settings())
     const result = await tool(client, 'pipeline_log')({ run_id: 'gone', stage: 's1' })
     expect(result).toMatchObject({ available: false })
-    expect(result).toHaveProperty('archive', null)
+    expect(result).toHaveProperty('logs_archive', null)
     expect(status).toHaveBeenCalledTimes(1)
   })
 })
@@ -217,7 +239,7 @@ describe('HTTP fallback backend', () => {
     vi.stubGlobal('fetch', fetchMock)
     const client = new PipelineClient(fakeCtx(), () => settings({ auth: { username: 'bot', password: 'secret' } }))
     const result = await tool(client, 'pipeline_log')({ run_id: 'api-1', stage: '测试' })
-    expect(result).toMatchObject({ available: false, archive: '/arc/http' })
+    expect(result).toMatchObject({ available: false, logs_archive: '/arc/http' })
     if (mode !== 'finished') expect(result).toHaveProperty('logFile', '/arc/http/test.log')
     expect(snapshots).toBe(mode === 'exit-during-read' ? 2 : 1)
   })
@@ -238,7 +260,7 @@ describe('HTTP fallback backend', () => {
     }))
     const client = new PipelineClient(fakeCtx(), () => settings({ auth: { username: 'bot', password: 'secret' } }))
     await expect(tool(client, 'pipeline_log')({ run_id: 'api-1' }))
-      .resolves.toEqual({ archive: '/arc/whole-run', state: mode === 'running' ? 'running' : 'finished' })
+      .resolves.toEqual({ logs_archive: '/arc/whole-run', state: mode === 'running' ? 'running' : 'finished' })
   })
 
   it('logs in with a form post, caches the bearer token, and re-logins once on a 401', async () => {
@@ -301,9 +323,9 @@ describe('HTTP fallback backend', () => {
     vi.stubGlobal('fetch', fetchMock)
     const client = new PipelineClient(fakeCtx(undefined), () => settings({ auth: { username: 'bot', password: 'secret' } }))
     const finished = await tool(client, 'pipeline_status')({ run_id: 'api-9' }) as Record<string, unknown>
-    expect(finished).toMatchObject({ state: 'finished', status: 'failure', source: 'live', archive: '/arc/api-9' })
+    expect(finished).toMatchObject({ state: 'finished', status: 'failure', source: 'live', logs_archive: '/arc/api-9' })
     const fromHistory = await tool(client, 'pipeline_status')({ run_id: 'api-old' }) as Record<string, unknown>
-    expect(fromHistory).toMatchObject({ state: 'finished', status: 'success', source: 'history', endedAt: 9, archive: '/arc/api-old' })
+    expect(fromHistory).toMatchObject({ state: 'finished', status: 'success', source: 'history', endedAt: 9, logs_archive: '/arc/api-old' })
     expect((fromHistory.stages as Array<Record<string, unknown>>)[0]).toMatchObject({ logFile: '/arc/api-old/run-1-01-检查.log' })
     const missing = await tool(client, 'pipeline_status')({ run_id: 'api-nope' }) as Record<string, unknown>
     expect(missing).toMatchObject({ state: 'missing' })
@@ -369,7 +391,7 @@ describe('unavailability and pipeline_wait', () => {
     const client = new PipelineClient(fakeCtx(service), () => settings())
     const started = Date.now()
     const result = await tool(client, 'pipeline_wait')({ run_id: 'svc-run-1', timeout_seconds: 1 }) as Record<string, unknown>
-    expect(result).toMatchObject({ timeout: true, state: 'queued', archive: '/arc/queued' })
+    expect(result).toMatchObject({ timeout: true, state: 'queued', logs_archive: '/arc/queued' })
     expect(Date.now() - started).toBeLessThan(1_500)
   })
 
@@ -795,7 +817,7 @@ it('executes the skill examples through the real tool schemas and a stateful pip
   expect(results.get('pipeline_wait')).toMatchObject([{ state: 'finished', status: 'success' }])
   expect(results.get('pipeline_get')).toMatchObject([{ pipeline: saved }])
   expect(results.get('pipeline_status')).toMatchObject([{ state: 'queued' }, { state: 'finished', status: 'success' }])
-  expect(results.get('pipeline_log')).toMatchObject([{ available: true, text: 'running log' }, { available: false, archive, logFile }])
+  expect(results.get('pipeline_log')).toMatchObject([{ available: true, text: 'running log' }, { available: false, logs_archive: archive, logFile }])
   expect(saved?.stages).toEqual([expect.objectContaining({ id: 'smoke', kind: 'simulate' })])
   expect(saved).toMatchObject({ id: 'agent-smoke-demo', owner: 'superagent' })
   expect(submitted).toEqual([saved?.id])

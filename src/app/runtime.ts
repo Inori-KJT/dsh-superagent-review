@@ -47,6 +47,7 @@ import type { ResourceHost } from './resources.ts'
 import { mainTools, type MainToolsHost } from './tools/main.ts'
 import { executorTools, type ExecutorToolsHost } from './tools/executor.ts'
 import { PipelineClient } from './tools/pipeline.ts'
+import { ImagesClient } from './tools/images.ts'
 import { PluginUpdater, updateLocations } from './updates.ts'
 
 // Source plugins interact with dsh-superagent exclusively through the `SourceHost` service interface.
@@ -170,7 +171,7 @@ export class Runtime extends Service implements SourceHost {
         pipeline: { config: () => store.settings().pipeline, run: (id, body) => pipeline.run(id, body), status: id => pipeline.status(id), share: id => pipeline.share(id) } }
       this.toolHost = { context: ctx, engine, store, prompts, sessions, settings: this.settings, assessor, resources,
         get github() { return runtime.context({ kind: 'github', health: ['github'] }) },
-        pipeline,
+        pipeline, images: new ImagesClient(() => store.settings()),
         pipelineDefaults: () => store.settings().pipeline,
         requestPass: () => { passes.request() }, sendReplies: () => outbox.sent(),
         quietly: run => { this.quiet++; try { return run() } finally { this.quiet-- } } }

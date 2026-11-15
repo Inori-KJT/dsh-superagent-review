@@ -10,6 +10,7 @@ import { reportRelay, threadFollowedNotice } from '../notices.ts'
 import type { Sessions } from '../sessions.ts'
 import { AcknowledgementSchema, readTool, tool, type Tool } from './tool.ts'
 import { pipelineRunShareText, pipelineTools, type PipelineClient, type PipelineRun, type PipelineRunObserver, type PipelineShare } from './pipeline.ts'
+import { imagesTools, type ImagesClient } from './images.ts'
 import type { PipelineConfig } from '../../policy.ts'
 
 export interface ExecutorToolsHost {
@@ -19,6 +20,8 @@ export interface ExecutorToolsHost {
   readonly resources: ResourceHost
   /** GitHub Source context whose pull-request rules govern claiming a reported PR. */
   readonly github: SourceContext
+  /** Read-only queries against the worktable image page, using its shared registry settings. */
+  readonly images: ImagesClient
   /** Pipeline verification client (in-process worktable service, HTTP fallback, or unavailable). */
   readonly pipeline: PipelineClient
   /** Defaults for the pipeline verification tools (wait timeout, run attribution). */
@@ -44,6 +47,7 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
     if (notice) host.github.notify(notice)
   }
   return [
+    ...imagesTools(host.images),
     ...pipelineTools(host.pipeline, () => host.pipelineDefaults(), shareRun),
     readTool('Read one page of a resource of this ticket that the resource parameter lists. Follow next_offset, and next_resource where a page names one.',
       true, (resource, offset, limit, signal) => readResource(host.resources, resource, offset, limit, ticketId, signal)),

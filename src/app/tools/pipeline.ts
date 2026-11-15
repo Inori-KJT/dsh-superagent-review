@@ -7,6 +7,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
 import type { Settings } from '../../policy.ts'
 import { tool, type Tool } from './tool.ts'
+import { WorktableWebApi } from './worktable-http.ts'
 
 /** Structural copy of tokens-worktable's `WorktablePipelineService` (duck-typed; the two repositories
  *  do not depend on each other). The worktable repo is the source of truth for this contract. */
@@ -87,61 +88,7 @@ function toolStatus(status: PipelineStatus) {
 /** HTTP fallback backend for the worktable web API (dsh-auth-gate password mode).
  *  Logs in through the form login once, caches the session bearer token, and re-logins once on a 401.
  *  The password is read at login time and never appears in return values, logs or error messages. */
-class HttpPipelineBackend implements WorktablePipelineService {
-  private token: { value: string; at: number } | undefined
-  constructor(readonly baseUrl: string, readonly username: string, private readonly password: () => string) {}
-  private base(): string { return this.baseUrl.replace(/\/+$/, '') }
-
-  private async login(): Promise<string> {
-    const cached = this.token
-    if (cached) return cached.value
-    const form = new URLSearchParams({ username: this.username, password: this.password() })
-    let response: Response
-    try {
-      response = await fetch(this.base() + '/auth/login', {
-        method: 'POST',
-        redirect: 'manual',
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: form.toString(),
-      })
-    } catch (error) {
-      throw new Error(`Pipeline web API at ${this.baseUrl} is unreachable: ${error instanceof Error ? error.message : String(error)}`)
-    }
-    const setCookie = response.headers.get('set-cookie')
-    const value = setCookie ? /^[^=]+=([^;]*)/.exec(setCookie.trim())?.[1] : undefined
-    if (!value) {
-      if (response.status === 200) throw new Error('Pipeline web API login did not issue a session (TOTP-challenged deployments are not supported by pipeline tools).')
-      throw new Error('Pipeline web API login failed (check the pipeline.auth settings in the management panel).')
-    }
-    this.token = { value, at: Date.now() }
-    return value
-  }
-
-  private async request(path: string, init: RequestInit = {}, retried = false): Promise<Response> {
-    const token = await this.login()
-    const headers = { ...(init.headers as Record<string, string> | undefined), authorization: `Bearer ${token}` }
-    const response = await fetch(this.base() + path, { ...init, headers })
-    if (response.status === 401 && !retried) {
-      this.token = undefined
-      return this.request(path, init, true)
-    }
-    return response
-  }
-
-  private async json(response: Response, what: string): Promise<any> {
-    if (!response.ok) {
-      const body = await response.text().catch(() => '')
-      let parsed: any
-      try { parsed = JSON.parse(body) } catch { parsed = undefined }
-      const error: StatusError = new Error(`${what} failed: HTTP ${response.status}${parsed && parsed.message ? ` — ${parsed.message}` : ''}`)
-      error.status = response.status
-      error.code = parsed && typeof parsed.error === 'string' ? parsed.error : undefined
-      if (parsed && Array.isArray(parsed.conflicts)) error.conflicts = parsed.conflicts
-      throw error
-    }
-    return response.status === 204 ? undefined : response.json()
-  }
-
+class HttpPipelineBackend extends WorktableWebApi implements WorktablePipelineService {
   async list(): Promise<Array<{ id: string; name: string; stageCount: number; defaults: Record<string, unknown> }>> {
     const data = await this.json(await this.request('/api/worktable/pipeline', { method: 'GET' }), 'Pipeline list')
     const pipelines = data && data.config && Array.isArray(data.config.pipelines) ? data.config.pipelines : []

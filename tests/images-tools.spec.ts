@@ -1,7 +1,10 @@
 import '../src/app/assessment.ts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mkdtemp, writeFile, readFile, readdir, rm, mkdir } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { SettingsSchema } from '../src/policy.ts'
-import { ImagesClient, ImagesQuerySchema, imagesTools } from '../src/app/tools/images.ts'
+import { ImagesClient, ImagesQuerySchema, ImagesPushSchema, imagesTools } from '../src/app/tools/images.ts'
 
 const settings = () => SettingsSchema.parse({ pipeline: { auth: { username: 'bot', password: 'worktable-secret' } } })
 const response = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status })
@@ -103,11 +106,90 @@ describe('worktable image queries', () => {
     expect(() => client.list(ImagesQuerySchema.parse({}))).toThrow(/pipeline.auth/)
     expect(f.fetch).not.toHaveBeenCalled()
   })
-  it('registers one read-only worker tool with the query schema', async () => {
+  it('registers image query and push tools', async () => {
     const f = fixture()
     const tools = imagesTools(f.client)
-    expect(tools.map(t => t.name)).toEqual(['images_list'])
+    expect(tools.map(t => t.name)).toEqual(['images_list', 'images_push'])
     expect(await tools[0]!.execute(tools[0]!.schema.parse({}), new AbortController().signal))
       .toMatchObject({ registry: '127.0.0.1:5000' })
   })
 })
+
+
+describe('Docker image pushing', () => {
+  async function engine(fail = '', pause = false) {
+    const dir = await mkdtemp(join(tmpdir(), 'images-engine-'))
+    const log = join(dir, 'calls')
+    await mkdir(join(dir, 'bin'))
+    await writeFile(join(dir, 'bin', 'docker'), `#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(args)+'\\n');
+process.stdin.resume();
+process.stdin.on('end', () => { ${pause ? 'setTimeout(() => process.exit(0), 30000)' : `process.exit(args[2] === ${JSON.stringify(fail)} ? 13 : 0)`} });
+`, { mode: 0o755 })
+    const oldPath = process.env.PATH
+    process.env.PATH = join(dir, 'bin') + ':' + oldPath
+    return { dir, log, cleanup: async () => { process.env.PATH = oldPath; await rm(dir, { recursive: true, force: true }) } }
+  }
+  it.each([false, true])('pushes with pull=%s, isolated auth and no password arguments', async pull => {
+    const e = await engine()
+    try {
+      const result = await fixture().client.push(ImagesPushSchema.parse({ source: 'localhost:5001/model:v1', repository: 'team/model', tag: 'v2', pull }), new AbortController().signal)
+      expect(result).toEqual({ pushed: true, reference: '127.0.0.1:5000/team/model:v2', source: 'localhost:5001/model:v1' })
+      const calls = (await readFile(e.log, 'utf8')).trim().split('\n').map(line => JSON.parse(line))
+      expect(calls.map(args => args[2])).toEqual(pull ? ['pull', 'login', 'tag', 'push'] : ['login', 'tag', 'push'])
+      expect(JSON.stringify(calls)).not.toContain('registry-secret')
+      expect(JSON.stringify(result)).not.toContain('registry-secret')
+      await expect(readdir(calls[0][1])).rejects.toThrow()
+    } finally { await e.cleanup() }
+  })
+  it.each(['pull', 'login', 'tag', 'push'])('fails on %s without reporting success and removes temporary auth', async fail => {
+    const e = await engine(fail)
+    try {
+      await expect(fixture().client.push(ImagesPushSchema.parse({ source: 'alpine:3', repository: 'team/model', tag: 'v1', pull: true }), new AbortController().signal)).rejects.toThrow(`Docker ${fail} failed`)
+      const calls = (await readFile(e.log, 'utf8')).trim().split('\n').map(line => JSON.parse(line))
+      expect(calls.at(-1)[2]).toBe(fail)
+      await expect(readdir(calls[0][1])).rejects.toThrow()
+    } finally { await e.cleanup() }
+  })
+  it.each(['cancel', 'timeout'])('kills a running Docker command on %s and removes temporary auth', async mode => {
+    const e = await engine('', true)
+    const ctrl = new AbortController()
+    try {
+      const pending = fixture().client.push(ImagesPushSchema.parse({ source: 'alpine', repository: 'team/model', tag: 'v1', timeout_seconds: 1 }), ctrl.signal)
+      for (let i = 0; i < 100; i++) {
+        if (await readFile(e.log, 'utf8').catch(() => '')) break
+        await new Promise(resolve => setTimeout(resolve, 10))
+      }
+      if (mode === 'cancel') ctrl.abort()
+      await expect(pending).rejects.toThrow(/cancelled/)
+      const calls = JSON.parse((await readFile(e.log, 'utf8')).trim())
+      await expect(readdir(calls[1])).rejects.toThrow()
+    } finally { await e.cleanup() }
+  })
+  it('rejects invalid push arguments before network or execution', () => {
+    const f = fixture()
+    for (const input of [{ source: '-bad' }, { source: 'x;id' }, { tag: 'bad/tag' }, { repository: '../x' }, { timeout_seconds: 0 }]) {
+      expect(() => f.client.push(ImagesPushSchema.parse({ source: 'alpine', repository: 'team/model', tag: 'v1', ...input }), new AbortController().signal)).toThrow()
+    }
+    expect(f.fetch).not.toHaveBeenCalled()
+  })
+})
+
+
+it.runIf(!!process.env.IMAGE_PUSH_TEST_REGISTRY)('pushes through real Docker to an isolated test registry', async () => {
+  const actualFetch = globalThis.fetch
+  const host = process.env.IMAGE_PUSH_TEST_REGISTRY!
+  const f = fixture({ host })
+  // This isolated registry permits anonymous push; do not reuse production credentials.
+  const mockedFetch = globalThis.fetch
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith('/images/settings')) return response({ host, user: '', pass: '' })
+    return mockedFetch(input, init)
+  })
+  expect(await f.client.push(ImagesPushSchema.parse({ source: process.env.IMAGE_PUSH_TEST_SOURCE!, repository: 'test/superagent-push', tag: 'verified' }), new AbortController().signal))
+    .toMatchObject({ pushed: true, reference: `${host}/test/superagent-push:verified` })
+  const tags = await actualFetch(`http://${host}/v2/test/superagent-push/tags/list`).then(r => r.json())
+  expect(tags.tags).toContain('verified')
+}, 60000)

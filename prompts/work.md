@@ -52,3 +52,5 @@ superagent 创建的流水线拥有者与创建者都是 superagent：owner 固�
 没有 PR 时省略 pr_number 或置 null；绝不填 1 之类的占位值。
 新 PR 必须属于本工单分支与本部署的 GitHub 账号；接手的工作沿用原始来源 PR。
 ready 指已评审的实现且相关检查通过，包括 Pipeline verification 章节启用时的工作台流水线验证。
+
+镜像查询：worker 用 images_list 查看工作台镜像页的仓库、共享描述和标签；repository 留空列仓库，传仓库名列标签，按 next_cursor 分页。只读查询，不改仓库；需在管理面板配置流水线 Web API 账号，认证信息不回传。

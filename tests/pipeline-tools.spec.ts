@@ -473,6 +473,8 @@ describe('settings integration', () => {
     const current = h.runtime.settings.block('pipeline').value as PipelineConfig
     await h.runtime.settings.save('pipeline', { ...current, verification: false }, revision, 'tool')
     const { sessionId } = await h.acceptedTicket((await import('./fixtures/host.ts')).feishu('3', '@bot 修复回归'))
+    expect(h.tools.get(sessionId)?.has('images_list')).toBe(true)
+    expect(h.tools.get(h.runtime.masterId)?.has('images_list')).toBe(false)
     for (const name of ['pipeline_list', 'pipeline_get', 'pipeline_save', 'pipeline_run', 'pipeline_status', 'pipeline_log', 'pipeline_wait']) {
       expect(h.tools.get(sessionId)?.has(name), name).toBe(false)
     }

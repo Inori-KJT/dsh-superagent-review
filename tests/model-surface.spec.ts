@@ -44,8 +44,8 @@ interface Skill { name: string; description: string; content: string }
 // worker), so the budgets moved 59,000 → 33,000 and 44,000 → 23,800, again ~5% above baseline.
 // pipeline_get/pipeline_save (create and read whole definitions) added 900 characters of worker tool
 // definitions, so the worker budget moved 23,800 → 25,000 against that new baseline.
-// images_list adds a bounded read-only registry query tool (~500 characters of schema/description).
-const BUDGET: Record<Role, number> = { orchestrator: 33_000, worker: 26_000 }
+// Image query and push tools add bounded registry schemas and descriptions.
+const BUDGET: Record<Role, number> = { orchestrator: 33_000, worker: 27_000 }
 const PROMPTS = 'prompts/, skills/', TOOLS = 'src/app/tools/', SESSIONS = 'src/app/sessions.ts'
 const NOTICES = 'src/app/notices.ts', LINKS = 'src/app/links.ts', ASSESSMENT = 'src/app/assessment.ts'
 const EXECUTOR = 'src/executor/dsh.ts', ERRORS = 'src/core/errors.ts'
@@ -357,7 +357,7 @@ function failures(): Map<string, string> {
 }
 
 it('collects both roles\' tools, prompts, skills and inputs', () => {
-  expect([...toolsOf('worker').keys()].sort()).toEqual(['images_list', 'orchestrator_ack', 'orchestrator_read', 'orchestrator_report',
+  expect([...toolsOf('worker').keys()].sort()).toEqual(['images_list', 'images_push', 'orchestrator_ack', 'orchestrator_read', 'orchestrator_report',
     'orchestrator_thread_follow',
     'orchestrator_thread_unrelated', 'orchestrator_trigger_handback',
     'pipeline_get', 'pipeline_list', 'pipeline_log', 'pipeline_run', 'pipeline_save', 'pipeline_status', 'pipeline_wait'])

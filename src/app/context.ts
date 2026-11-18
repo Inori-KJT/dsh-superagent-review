@@ -10,9 +10,10 @@ export const workerPrompt = promptFile('worker')
 /** Built-in policy sections referenced by role prompts; a team may override them. */
 export const guides: Readonly<Record<string, string>> = Object.fromEntries(['subscriptions', 'replies', 'dispatch', 'work']
   .map(name => [name, promptFile(name)]))
-/** Bundled skills registered by dsh-superagent (the Source skills and the worktable pipeline skill); a team may override their text. */
-export const sourceSkills: Readonly<Record<'feishu' | 'github' | 'pipeline', string>> = {
+/** Bundled skills registered by dsh-superagent (the Source skills the worktable pipeline skill, and the EvalTokens API skill); a team may override their text. */
+export const sourceSkills: Readonly<Record<'feishu' | 'github' | 'pipeline' | 'evaltokens', string>> = {
   feishu: bundledSkills.feishu.content, github: bundledSkills.github.content, pipeline: bundledSkills.pipeline.content,
+  evaltokens: bundledSkills.evaltokens.content,
 }
 export const cliNotes = promptFile('cli')
 /** Default text for the team-editable prompt sections (communication, ticket scope, and PR delivery). */

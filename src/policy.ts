@@ -87,8 +87,13 @@ export const EvalConfigSchema = z.object({
 }).strict()
 const CommandNameSchema = z.string().regex(/^[A-Za-z0-9._-]+$/).refine(name => name !== '.' && name !== '..', 'Not a command name')
   .refine(name => !WORKER_COMMANDS.includes(name), `${WORKER_COMMANDS.join(', ')} cannot be blocked`)
-/** Executor settings: worker model, concurrency, ticket directory root (empty defaults to `<stateDir>/work`), `prepare` command, and blocked commands. */
+/** Agent implementation used by newly accepted tickets; existing tickets retain the choice recorded in their Execution. */
+export const ExecutorAgentSchema = z.enum(['dsh', 'claude-code', 'codex'])
+export type ExecutorAgent = z.infer<typeof ExecutorAgentSchema>
+/** Executor settings: agent implementation, worker model, concurrency, ticket directory root (empty defaults to `<stateDir>/work`), `prepare` command, and blocked commands. */
 export const ExecutorConfigSchema = z.object({
+  agent: ExecutorAgentSchema.default('dsh'),
+  agentModel: z.string().trim().max(200).default(''),
   model: RoleModelSchema.nullable().default(null),
   maxWorkers: z.number().int().min(LIMITS.maxWorkers.min).max(LIMITS.maxWorkers.max).default(3),
   directory: z.string().trim().refine(path => path === '' || path.startsWith('/'), 'An absolute path, or empty for <stateDir>/work').default(''),

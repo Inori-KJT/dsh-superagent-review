@@ -3,7 +3,7 @@ import { useRef, useState } from 'react'
 import { TICKET_FILTERS, type TicketFilter } from '../app/api.ts'
 import { LIMITS } from '../limits.ts'
 import { usePoll, type SettingsView, type SourceView, type StateView } from './api.ts'
-import { DisclosureRow, Icon, InfoTip, Input, Pill, Switch } from './controls.tsx'
+import { DisclosureRow, Icon, InfoTip, Input, Pill, SegmentedControl, Switch } from './controls.tsx'
 import { SaveBar } from './draft.tsx'
 import { PipelineDefaultField, PipelineNodesField } from './pipeline-field.tsx'
 import { usePanel } from './provider.tsx'
@@ -101,8 +101,18 @@ export function ExecutionSettings() {
       <Fields disabled={draft.busy}>
         <div className="dt-form dt-block">
           <h2 className="dt-block-title">{t('term.executor')}<InfoTip text={t('executorIntro')} /></h2>
-          <Section title={t('executorModel')} hint={t('executorModelHint')}><ModelField id="dt-worker-model" value={value.model}
-            onChange={model => edit({ model })} /></Section>
+          <Field label={t('executorAgent')} hint={t('executorAgentHint')}>
+            <SegmentedControl label={t('executorAgent')} value={value.agent} onChange={agent => edit({ agent })}
+              options={[{ value: 'dsh', label: 'DSH' }, { value: 'claude-code', label: 'Claude Code' },
+                { value: 'codex', label: 'Codex' }]} />
+          </Field>
+          {value.agent === 'dsh'
+            ? <Section title={t('executorModel')} hint={t('executorModelHint')}><ModelField id="dt-worker-model" value={value.model}
+              onChange={model => edit({ model })} /></Section>
+            : <Field label={t('executorAgentModel')} hint={t('executorAgentModelHint')}>
+              <Input className="dt-mono" value={value.agentModel} placeholder={t('executorAgentModelEmpty')} spellCheck={false}
+                maxLength={200} onChange={event => edit({ agentModel: event.target.value })} />
+            </Field>}
           <Field label={t('maxWorkers')} hint={t('maxWorkersHint')}>
             <Input type="number" min={LIMITS.maxWorkers.min} max={LIMITS.maxWorkers.max} required value={value.maxWorkers}
               onChange={event => edit({ maxWorkers: event.target.value })} />

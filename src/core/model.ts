@@ -334,7 +334,15 @@ export interface Ticket {
  * Thread closed; the ticket then ends unless its work has not finished (see `Tickets.unfinished`).
  */
 export interface Follow { thread: string; own: boolean; closed?: { at: string; outcome: 'merged' | 'closed' } }
-export interface Execution { name: string; directory: string; assignment: string }
+export interface Execution {
+  name: string
+  directory: string
+  assignment: string
+  /** Agent selected when the ticket was accepted; absent on DSH tickets recorded before external executors existed. */
+  agent?: 'dsh' | 'claude-code' | 'codex'
+  /** Native Claude Code or Codex conversation used to resume this ticket after a turn or host restart. */
+  externalSession?: string
+}
 
 /** Whether a ticket is open: it has not ended. */
 export const liveTicket = (ticket: Pick<Ticket, 'ended'>): boolean => !ticket.ended

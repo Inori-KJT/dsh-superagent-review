@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { mkdtemp, readFile, rm, writeFile, chmod } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { cliArguments, runCli, type CliRunRequest } from '../src/executor/cli-process.ts'
+import { cliArguments, cliEnvironment, runCli, type CliRunRequest } from '../src/executor/cli-process.ts'
 
 const directories: string[] = []
 const path = process.env.PATH
@@ -144,4 +144,36 @@ it('also diagnoses a missing working directory without acknowledging delivery', 
   request.directory = join(request.directory, 'missing-directory')
   await expect(runCli({ ...request, started })).rejects.toThrow('Check that the ticket directory exists')
   expect(started).not.toHaveBeenCalled()
+})
+
+it.each(['claude-code', 'codex'] as const)('passes a custom proxy to the %s child without mutating the service environment', async agent => {
+  const request = await fixture(agent)
+  const capture = join(request.directory, 'environment.json')
+  vi.stubEnv('HTTPS_PROXY', 'http://inherited.invalid:80')
+  vi.stubEnv('https_proxy', 'http://lowercase.invalid:80')
+  await executable(request.directory, agent === 'codex' ? 'codex' : 'claude', `
+    const fs = require('node:fs')
+    fs.writeFileSync(${JSON.stringify(capture)}, JSON.stringify(process.env))
+    const report = {state:'ready',summary:'Proxy environment captured'}
+    if (process.argv.includes('--output-last-message')) fs.writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1], JSON.stringify(report))
+    else process.stdout.write(JSON.stringify({structured_output:report}))
+  `)
+  process.env.PATH = `${request.directory}:${path}`
+  await runCli({ ...request, proxy: { mode: 'custom', url: 'http://127.0.0.1:8118', noProxy: '.internal' } })
+  const captured = JSON.parse(await readFile(capture, 'utf8')) as Record<string, string>
+  for (const key of ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy']) expect(captured[key]).toBe('http://127.0.0.1:8118')
+  expect(captured.NO_PROXY).toBe('localhost,127.0.0.1,::1,.internal')
+  expect(captured.no_proxy).toBe(captured.NO_PROXY)
+  expect(captured.DSH_SUPERAGENT_TICKET).toBe('ticket-1')
+  expect(process.env.HTTPS_PROXY).toBe('http://inherited.invalid:80')
+})
+
+it('clears both proxy casings in direct mode and preserves service values only in inherit mode', () => {
+  for (const key of ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy']) vi.stubEnv(key, 'http://old-proxy:80')
+  vi.stubEnv('NO_PROXY', '.original')
+  expect(cliEnvironment({mode:'inherit',url:'',noProxy:''})).toMatchObject({HTTP_PROXY:'http://old-proxy:80', NO_PROXY:'.original'})
+  const direct = cliEnvironment({mode:'direct',url:'',noProxy:''})
+  for (const key of ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy']) expect(direct[key]).toBeUndefined()
+  expect(direct.NO_PROXY).toBe('*'); expect(direct.no_proxy).toBe('*')
+  expect(process.env.HTTP_PROXY).toBe('http://old-proxy:80')
 })

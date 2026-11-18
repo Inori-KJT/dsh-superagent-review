@@ -254,7 +254,7 @@ describe('settings migration', () => {
       sources: { feishu: feishuSource({ chats: [{ chatId: CHAT, listen: 'mentions' }, { chatId: OBSERVED, listen: 'all' }], directMessages: false }), github: { enabled: true, config: { pollSeconds: 120 } } },
       policy: { rules: [], sources: { feishu: { allowed: [{ id: MEMBER, name: 'A' }], admission: {} }, github: { allowed: [{ id: 'a' }], admission: {} } } },
       eval: { mode: 'auto', timeoutSeconds: 90, model: { provider: 'p', model: 'm' } },
-      executor: { agent: 'dsh', agentModel: '', model: null, maxWorkers: 5, directory: '', prepare: '', blockedCommands: [] },
+      executor: { agent: 'dsh', agentModel: '', proxy: { mode: 'inherit', url: '', noProxy: '' }, model: null, maxWorkers: 5, directory: '', prepare: '', blockedCommands: [] },
       pipeline: { verification: true, prVerification: false, defaultPipeline: '', defaultEnvironments: [], defaultStrategy: '', auth: { username: '', password: '' }, baseUrl: 'http://127.0.0.1:3051', by: 'superagent', waitTimeoutSeconds: 600 },
     })
     expect(migrateSettings(migrated)).toEqual(migrated)
@@ -484,4 +484,14 @@ describe('bots and events without a sender', () => {
       ['comments', { listedUnaddressed: false, unlistedAddressed: true, unlistedUnaddressed: false }],
       ['ci', { listedUnaddressed: false, unlistedAddressed: false, unlistedUnaddressed: false }]])
   })
+})
+
+it('defaults legacy executor settings to inherited proxies and validates custom proxy endpoints', () => {
+  expect(SettingsSchema.parse({}).executor.proxy).toEqual({ mode: 'inherit', url: '', noProxy: '' })
+  for (const url of ['http://127.0.0.1:8118', 'https://proxy.example.com:443']) {
+    expect(SettingsSchema.parse({ executor: { proxy: { mode: 'custom', url } } }).executor.proxy.url).toBe(url)
+  }
+  for (const url of ['', 'socks5://proxy:1080', 'file:///tmp/socket', 'http://user:pass@proxy:80', 'http://proxy/path', 'http://proxy/?key=secret']) {
+    expect(SettingsSchema.safeParse({ executor: { proxy: { mode: 'custom', url } } }).success).toBe(false)
+  }
 })

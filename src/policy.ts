@@ -90,10 +90,24 @@ const CommandNameSchema = z.string().regex(/^[A-Za-z0-9._-]+$/).refine(name => n
 /** Agent implementation used by newly accepted tickets; existing tickets retain the choice recorded in their Execution. */
 export const ExecutorAgentSchema = z.enum(['dsh', 'claude-code', 'codex'])
 export type ExecutorAgent = z.infer<typeof ExecutorAgentSchema>
+/** Per-turn proxy policy for external CLI workers; never changes the host process environment. */
+export const ExecutorProxySchema = z.object({
+  mode: z.enum(['inherit', 'direct', 'custom']).default('inherit'),
+  url: z.string().trim().max(2048).default(''),
+  noProxy: z.string().trim().max(4096).default(''),
+}).strict().superRefine((value, ctx) => {
+  if (value.mode !== 'custom') return
+  try {
+    const url = new URL(value.url)
+    if (!['http:', 'https:'].includes(url.protocol) || !url.hostname || url.username || url.password || url.search || url.hash || url.pathname !== '/') throw new Error()
+  } catch { ctx.addIssue({ code: 'custom', path: ['url'], message: 'Use an HTTP(S) proxy URL without credentials, path, query or fragment' }) }
+})
+export type ExecutorProxy = z.infer<typeof ExecutorProxySchema>
 /** Executor settings: agent implementation, worker model, concurrency, ticket directory root (empty defaults to `<stateDir>/work`), `prepare` command, and blocked commands. */
 export const ExecutorConfigSchema = z.object({
   agent: ExecutorAgentSchema.default('dsh'),
   agentModel: z.string().trim().max(200).default(''),
+  proxy: ExecutorProxySchema.default({ mode: 'inherit', url: '', noProxy: '' }),
   model: RoleModelSchema.nullable().default(null),
   maxWorkers: z.number().int().min(LIMITS.maxWorkers.min).max(LIMITS.maxWorkers.max).default(3),
   directory: z.string().trim().refine(path => path === '' || path.startsWith('/'), 'An absolute path, or empty for <stateDir>/work').default(''),

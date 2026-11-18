@@ -5,7 +5,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
-import type { ExecutorAgent } from '../policy.ts'
+import type { ExecutorAgent, ExecutorProxy } from '../policy.ts'
 
 /** Final response requested from an external worker when it did not already call orchestrator_report. */
 export const ExternalReportSchema = z.object({
@@ -26,6 +26,7 @@ export interface CliRunRequest {
   temporaryDirectory: string
   prompt: string
   sessionId?: string
+  proxy?: ExecutorProxy
   bridgeEnvironment: Record<string, string>
   signal: AbortSignal
   /** Called after the OS accepted the child process, before any model result is assumed. */
@@ -65,6 +66,18 @@ function object(line: string): { type?: unknown; thread_id?: unknown; item?: { t
   try { return JSON.parse(line) as { type?: unknown; thread_id?: unknown; item?: { type?: unknown; text?: unknown } } } catch { return undefined }
 }
 
+/** Build a child-only environment, overriding both proxy casings and keeping local tools reachable. */
+export function cliEnvironment(proxy?: ExecutorProxy): NodeJS.ProcessEnv {
+  const env = { ...process.env }
+  if (!proxy || proxy.mode === 'inherit') return env
+  for (const key of ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy']) delete env[key]
+  if (proxy.mode === 'custom') {
+    for (const key of ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy']) env[key] = proxy.url
+  }
+  env.NO_PROXY = env.no_proxy = proxy.mode === 'direct' ? '*' : ['localhost', '127.0.0.1', '::1', proxy.noProxy].filter(Boolean).join(',')
+  return env
+}
+
 /** Run one CLI turn with process-group cancellation and bounded diagnostic output. */
 export const runCli: CliRunner = async request => {
   await mkdir(request.temporaryDirectory, { recursive: true, mode: 0o700 })
@@ -81,7 +94,7 @@ export const runCli: CliRunner = async request => {
   let stdout = '', stderr = '', codexMessage = '', codexLines = ''
   try {
     if (request.signal.aborted) throw new CliProcessError(`${request.agent} was stopped before launch`, durableSessionId, true)
-    const child = spawn(argv[0]!, argv.slice(1), { cwd: request.directory, env: { ...process.env, ...request.bridgeEnvironment },
+    const child = spawn(argv[0]!, argv.slice(1), { cwd: request.directory, env: { ...cliEnvironment(request.proxy), ...request.bridgeEnvironment },
       detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] })
     child.once('spawn', () => { request.started?.() })
     const append = (current: string, chunk: unknown, limit: number): string => (current + String(chunk)).slice(-limit)

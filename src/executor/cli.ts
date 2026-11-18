@@ -233,7 +233,7 @@ export class CliExecutor implements Executor {
         // Keep the turn (and its original input) queued in-process while paused; acknowledged delivery must not be requeued empty.
         while (this.host.paused()) await delay(PAUSE_POLL_MS, turn.controller.signal)
         try {
-          const result = await this.runner({ agent, model: this.host.store.settings().executor.agentModel, ticketId,
+          const result = await this.runner({ proxy: this.host.store.settings().executor.proxy, agent, model: this.host.store.settings().executor.agentModel, ticketId,
             directory: initial.execution?.directory ?? '', temporaryDirectory: join(this.host.machine.stateDir, 'agent-runs', `${ticketId}-${turn.id}`),
             prompt, ...sessionId ? { sessionId } : {},
             bridgeEnvironment: this.bridge.environment(ticketId, turn.id),

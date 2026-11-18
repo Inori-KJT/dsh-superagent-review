@@ -10,7 +10,7 @@ afterEach(async () => { for (const host of hosts.splice(0)) await host.stop() })
 async function externalHost(agent: 'claude-code' | 'codex', runner: CliRunner): Promise<Host> {
   const host = await startRuntime(store => {
     const settings = store.settings()
-    store.saveSettings({ ...settings, executor: { ...settings.executor, agent, agentModel: 'external-test-model' } })
+    store.saveSettings({ ...settings, executor: { ...settings.executor, agent, agentModel: 'external-test-model', proxy: { mode: 'custom', url: 'http://proxy.example.com:8080', noProxy: '.internal' } } })
   })
   Object.assign(host.runtime.executor.cli, { runner }); hosts.push(host)
   return host
@@ -36,7 +36,7 @@ it('executes a new ticket in Claude Code and resumes its native conversation for
   const host = await externalHost('claude-code', runner)
   const { ticket } = await host.acceptedTicket(feishu('1', '@bot 修一下回归'))
   expect(requests).toHaveLength(1)
-  expect(requests[0]).toMatchObject({ agent: 'claude-code', model: 'external-test-model', directory: ticket.execution!.directory })
+  expect(requests[0]).toMatchObject({ agent: 'claude-code', model: 'external-test-model', directory: ticket.execution!.directory, proxy: { mode: 'custom', url: 'http://proxy.example.com:8080', noProxy: '.internal' } })
   expect(requests[0]!.sessionId).toBeUndefined(); expect(requests[0]!.prompt).toContain('dsh_superagent MCP server')
   expect(host.agents.has(`worker-${ticket.id}`)).toBe(false)
   expect(host.runtime.store.tickets.get(ticket.id)).toMatchObject({ execution: { agent: 'claude-code', externalSession: 'claude-native-1' } })

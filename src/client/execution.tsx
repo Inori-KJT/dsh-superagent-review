@@ -113,6 +113,25 @@ export function ExecutionSettings() {
               <Input className="dt-mono" value={value.agentModel} placeholder={t('executorAgentModelEmpty')} spellCheck={false}
                 maxLength={200} onChange={event => edit({ agentModel: event.target.value })} />
             </Field>}
+          {value.agent !== 'dsh' && <>
+            <Field label={t('executorProxy')} hint={t('executorProxyHint')}>
+              <SegmentedControl label={t('executorProxy')} value={value.proxy.mode}
+                onChange={mode => edit({ proxy: { ...value.proxy, mode } })}
+                options={(['inherit', 'direct', 'custom'] as const).map(mode => ({ value: mode, label: t(`executorProxy.${mode}`) }))} />
+            </Field>
+            {value.proxy.mode === 'custom' && <>
+              <Field label={t('executorProxyUrl')} hint={t('executorProxyUrlHint')}>
+                <Input type="url" className="dt-mono" value={value.proxy.url} required maxLength={2048}
+                  placeholder="http://127.0.0.1:8118" spellCheck={false}
+                  onChange={event => edit({ proxy: { ...value.proxy, url: event.target.value } })} />
+              </Field>
+              <Field label={t('executorNoProxy')} hint={t('executorNoProxyHint')}>
+                <Input className="dt-mono" value={value.proxy.noProxy} maxLength={4096} spellCheck={false}
+                  placeholder=".example.com,192.168.1.101"
+                  onChange={event => edit({ proxy: { ...value.proxy, noProxy: event.target.value } })} />
+              </Field>
+            </>}
+          </>}
           <Field label={t('maxWorkers')} hint={t('maxWorkersHint')}>
             <Input type="number" min={LIMITS.maxWorkers.min} max={LIMITS.maxWorkers.max} required value={value.maxWorkers}
               onChange={event => edit({ maxWorkers: event.target.value })} />

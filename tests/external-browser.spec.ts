@@ -65,7 +65,7 @@ window.__ModuleLoader__={load:({factory})=>{
     await page.getByRole('button', { name: '打开 Session', exact: true }).waitFor()
     await page.getByRole('button', { name: '打开 Session', exact: true }).click()
     expect(await page.evaluate(() => (window as unknown as { openedSession: string }).openedSession)).toBe(sessionId)
-    expect(h.agents.get(sessionId)!.inject.mock.calls.map(([message]) => JSON.stringify(message)).join('\n')).toContain('Inspecting files')
+    expect(h.agents.get(sessionId)!.session.append.mock.calls.map(([, message]) => JSON.stringify(message)).join('\n')).toContain('Inspecting files')
     mkdirSync('.artifacts', { recursive: true })
     await page.screenshot({ path: `.artifacts/${backend}-session.png`, fullPage: true })
     expect(errors).toEqual([])

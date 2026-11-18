@@ -30,6 +30,7 @@ export function feishu(id: string, text: string, overrides: Record<string, unkno
 
 type RegisteredTool = { name: string; execute: (args: unknown, execution: { signal: AbortSignal }) => Promise<unknown> }
 type FakeAgent = {
+  session: { append: Mock<(type: string, data: unknown, opts?: object) => unknown>; snapshotEvents: () => unknown[] }
   id: string; status: string; inbox: { nextTurn: UserMessage[]; nextStep: UserMessage[] }
   cancel: Mock; inject: Mock<(message: UserMessage) => void>; steer: Mock<(message: UserMessage) => void>; followup: Mock<(message: UserMessage) => void>
 }
@@ -210,7 +211,12 @@ export async function startRuntime(seed?: (store: Store) => void) {
         turn++
         take(true)
       })
-      const session = { id: sessionId, snapshotEvents: () => [], requestHeader: () => undefined, append: vi.fn() }
+      const recorded: unknown[] = []
+      const session = { id: sessionId, snapshotEvents: () => recorded, requestHeader: () => undefined, append: vi.fn((type: string, data: unknown, opts?: object) => {
+        const event = { type, data, seq: recorded.length, time: Date.now(), ...opts }; recorded.push(event)
+        ctx.emit('session/event', session as never, event as never)
+        return event
+      }) }
       let status = 'idle'
       const idle: (() => void)[] = []
       // A cancel drops the inbox unless kept, and the turn it stops ends a moment later, which DSH says.

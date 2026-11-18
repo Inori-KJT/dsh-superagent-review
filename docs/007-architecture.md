@@ -644,3 +644,5 @@ Point `DSH_HOME` at a temporary directory and create a new profile there. Copy t
 
 - Trust: which Trigger fields are trusted, such as the Source's actor and Thread membership, and which are not, such as the body and quotes.
 - Deployment isolation: the agent's profile on its own pinned DeepSeek Harness installation, so upgrading DeepSeek Harness elsewhere does not break it.
+
+External executor transcript messages use `Session.append('user/message', ..., { surfaceOp: 'append' })` and persistence flush. `Agent.inject()` only queues next-step input and must not be used for transcript-only Sessions, which never start DSH model turns. The real SessionStore test verifies immediate events, inbox isolation, deduplication and replay.

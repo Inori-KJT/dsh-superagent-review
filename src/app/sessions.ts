@@ -7,7 +7,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import { dirname } from 'node:path'
 import { z } from 'zod'
 import { key, liveTicket, type Ticket } from '../core/index.ts'
-import { mandateInstructions, ticketOfSession } from '../executor/dsh.ts'
+import { mandateInstructions, ticketOfSession, workerSessionId } from '../executor/dsh.ts'
 import type { HealthEntry } from '../infra/health.ts'
 import { AgentDelivery, messageId } from './delivery.ts'
 import type { Effects } from './effects.ts'
@@ -118,6 +118,10 @@ export class Sessions {
       this.retryHealth.observe(agent.id, event)
       this.updateModelHealth()
     })
+    ctx.on('agent/pre-step', async ({ agent }, next) => {
+      const ticket = this.ticketOf(agent)
+      return ticket?.execution?.agent && ticket.execution.agent !== 'dsh' ? { kind: 'reject' } : next()
+    })
     ctx.on('agent/created', async ({ agent }) => { await this.decorate(agent); return undefined })
     // Opening a Session in DSH's Web UI before its first turn may select the default preset for it: select ours again. After
     // its first turn DSH refuses any selection, which leaves it as it is.
@@ -152,6 +156,20 @@ export class Sessions {
     ctx.permissionPresets.set(result.agent.session, 'danger-full-access')
     await ctx.sessionController.rename({ sessionId: id as SessionId, title })
     return result.agent
+  }
+  /** Persist external-worker output as notices without starting a DSH model turn. */
+  async externalEcho(ticket: Ticket, requestId: string, text: string): Promise<void> {
+    const backend = ticket.execution?.agent === 'codex' ? 'Codex' : 'Claude Code'
+    const id = workerSessionId(ticket.id)
+    let result = await this.ctx.sessionController.resolveAgent(id as SessionId)
+    if ('error' in result && result.error.code === 'session/not-found') {
+      const workspace = await this.ctx.workspaceRegistry.create(ticket.execution?.directory ?? '')
+      await this.ctx.sessionController.create({ sessionId: id as SessionId, workspaceId: workspace.id, agentPreset: WORKER_PRESET })
+      result = await this.ctx.sessionController.resolveAgent(id as SessionId)
+    }
+    if ('error' in result) throw result.error
+    await this.ctx.sessionController.rename({ sessionId: id as SessionId, title: `[${backend}] ${ticket.title}` })
+    await this.agentDelivery.send(result.agent, key(requestId), text, { inject: `${backend} · 执行回显` }, this.host.lifetime)
   }
   /** Returns whether `sessionId` already holds the message delivered under `requestId`, or `false` if the session does not exist. */
   async holds(sessionId: string, requestId: string): Promise<boolean> {
@@ -235,6 +253,7 @@ export class Sessions {
     const master = agent.id === host.masterId
     const ticket = master ? undefined : this.ticketOf(agent)
     if (!master && !ticket) { this.limitSubagent(agent); return }
+    if (ticket?.execution?.agent && ticket.execution.agent !== 'dsh') return
     const binding: SessionBinding = { disposers: [] }
     this.bindings.set(agent, binding)
     this.retryHealth.restore(agent.id, agent.session.snapshotEvents())

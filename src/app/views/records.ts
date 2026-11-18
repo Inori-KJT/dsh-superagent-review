@@ -123,9 +123,7 @@ export function ticketSummary(ticket: Ticket) {
     actions: { retry: canRetry(ticket), stop: liveTicket(ticket) }, strength: ticket.mandate.strength, ended: ticket.ended,
     attention: ticket.attention && { ...ticket.attention, question: markdown(ticket.attention.question) },
       assignments: ticket.assignments.length, inputs: ticket.inputs.length, undelivered: ticket.undelivered.length,
-    // External CLI tickets have no DSH worker Session to open in the host UI.
-    deliveryError: attribute(ticket.delivery?.error), sessionId: (!ticket.execution?.agent || ticket.execution.agent === 'dsh')
-      && ticket.assignments.some(item => item.startedAt) ? workerSessionId(ticket.id) : '',
+    executorBackend: ticket.execution?.agent ?? 'dsh', deliveryError: attribute(ticket.delivery?.error), sessionId: ticket.assignments.some(item => item.startedAt) ? workerSessionId(ticket.id) : '',
     directory: attribute(ticket.execution?.directory), summary: latestReport(ticket)?.summary ?? '', createdAt: ticket.createdAt,
     updatedAt: ticket.updatedAt, runtime: ticketRuntime(ticket) }
 }

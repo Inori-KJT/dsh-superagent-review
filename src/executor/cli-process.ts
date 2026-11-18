@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { StringDecoder } from 'node:string_decoder'
 import { z } from 'zod'
 import type { ExecutorAgent, ExecutorProxy } from '../policy.ts'
 
@@ -40,6 +41,8 @@ export interface CliRunRequest {
   started?: () => void
   /** Called whenever the CLI reveals its durable native conversation ID. */
   session?: (sessionId: string) => void
+  /** Structured CLI events for the host Session transcript. */
+  output?: (text: string) => void
 }
 export interface CliRunResult { sessionId?: string; report?: ExternalReport }
 export type CliRunner = (request: CliRunRequest) => Promise<CliRunResult>
@@ -56,7 +59,7 @@ export function cliArguments(request: CliRunRequest, bridgeScript: string, schem
   if (request.agent === 'claude-code') {
     const mcp = JSON.stringify({ mcpServers: { dsh_superagent: { command: process.execPath,
       args: [bridgeScript], env: request.bridgeEnvironment } } })
-    return ['claude', '--print', request.prompt, '--output-format', 'json', '--json-schema', JSON.stringify(z.toJSONSchema(ExternalReportSchema)),
+    return ['claude', '--print', request.prompt, '--output-format', 'stream-json', '--verbose', '--json-schema', JSON.stringify(z.toJSONSchema(ExternalReportSchema)),
       '--mcp-config', mcp, '--strict-mcp-config', '--dangerously-skip-permissions', ...model,
       ...request.sessionId ? ['--resume', sessionId] : ['--session-id', sessionId]]
   }
@@ -98,6 +101,8 @@ export const runCli: CliRunner = async request => {
   const argv = cliArguments(request, bridgeScript, schemaPath, outputPath, sessionId)
   const binaryVariable = request.agent === 'codex' ? 'DSH_CODEX_BIN' : 'DSH_CLAUDE_BIN'
   argv[0] = process.env[binaryVariable]?.trim() || argv[0]!
+  let claudeResult: { session_id?: unknown; is_error?: unknown; result?: unknown; structured_output?: unknown } | undefined
+  const decoder = new StringDecoder('utf8')
   let stdout = '', stderr = '', codexMessage = '', codexLines = '', codexError = ''
   try {
     if (request.signal.aborted) throw new CliProcessError(`${request.agent} was stopped before launch`, durableSessionId, true)
@@ -106,14 +111,18 @@ export const runCli: CliRunner = async request => {
     child.once('spawn', () => { request.started?.() })
     const append = (current: string, chunk: unknown, limit: number): string => (current + String(chunk)).slice(-limit)
     child.stdout.on('data', (chunk: Buffer) => {
-      const text = chunk.toString('utf8')
+      const text = decoder.write(chunk)
       stdout = append(stdout, text, 4 << 20)
-      if (request.agent !== 'codex') return
       codexLines += text
       const lines = codexLines.split('\n')
       codexLines = (lines.pop() ?? '').slice(-(4 << 20))
       for (const line of lines) {
         const event = object(line)
+        if (request.agent === 'claude-code' && event?.type === 'result') claudeResult = event as NonNullable<typeof claudeResult>
+        if (request.agent === 'claude-code' && event && 'session_id' in event && typeof event.session_id === 'string') {
+          sessionId = event.session_id; durableSessionId = sessionId; request.session?.(sessionId)
+        }
+        if (event && ['assistant', 'user', 'result', 'item.started', 'item.completed', 'error', 'turn.failed'].includes(String(event.type))) request.output?.(line.slice(0, 64 << 10))
         if (event?.type === 'error' || event?.type === 'turn.failed') {
           try {
             const failure = JSON.parse(line) as { message?: string; error?: { message?: string } }
@@ -143,9 +152,8 @@ export const runCli: CliRunner = async request => {
       child.once('close', (code, signal) => resolve({ code, signal }))
       child.once('close', () => { request.signal.removeEventListener('abort', stop); if (force) clearTimeout(force) })
     })
-    let claudeResult: { session_id?: unknown; is_error?: unknown; result?: unknown; structured_output?: unknown } | undefined
     if (request.agent === 'claude-code' && stdout.trim()) {
-      try { claudeResult = JSON.parse(stdout) as NonNullable<typeof claudeResult> } catch { /* A successful turn still requires valid JSON below. */ }
+      try { claudeResult ??= JSON.parse(stdout.trim().split('\n').at(-1)!) as NonNullable<typeof claudeResult> } catch { /* A successful turn still requires valid JSON below. */ }
       if (typeof claudeResult?.session_id === 'string') {
         sessionId = claudeResult.session_id
         durableSessionId = sessionId

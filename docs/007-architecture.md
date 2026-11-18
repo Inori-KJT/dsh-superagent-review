@@ -194,7 +194,11 @@ Plugins receive `SourceHost`: the registry and `context(kind)`. The kind itself 
 
 That context supplies deployment and commands, setup readiness (`ready`, `configured`, `problem`), configuration, `receive`, `atomic`, and typed `state`. It also exposes Thread reads and metadata writes, Ticket reads and binding/closure commands, Trigger reads, `notify` through Outbox, and `report` for declared health entries.
 
-### DshExecutor
+### Executors
+
+`ManagedExecutor` (`src/executor/managed.ts`) routes every Ticket by the `execution.agent` captured when it was accepted. Changing the panel's Execution agent affects new Tickets only. DSH remains the default for old records without that field. Both implementations share one `WorkerSlots` budget and expose the same lifecycle to the Engine.
+
+`CliExecutor` (`src/executor/cli.ts`) runs Claude Code or Codex as a noninteractive local CLI process in the Ticket directory. It prepares the same workspace and serializes follow-up turns per Ticket, persisting the native conversation ID for resume after inputs, transient failures and host restarts. A small stdio MCP server (`src/agent-bridge.ts`) forwards the real Executor tools through an authenticated loopback bridge scoped to the active Ticket and turn. A structured final response is a fallback when the model did not call `orchestrator_report`; a turn without any final state becomes waiting, never ready. Stops cancel the process group only after the domain transaction commits.
 
 `DshExecutor` (`src/executor/dsh.ts`) provides one Session and directory per Ticket. `start` and `deliver` enqueue `launch` and `delivery` effects. `stop` cancels the turn through `Store.afterCommit`, so a rolled-back end does not stop the worker.
 
@@ -291,6 +295,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | Path | Responsibility |
 | --- | --- |
 | `src/index.ts` | The main plugin entry: reads the machine settings, starts the Runtime, and gives it the restart that a save of a Source's account uses |
+| `src/agent-bridge.ts` | The stdio MCP server inside each external CLI turn, forwarding tool discovery and calls to its authenticated host bridge |
 | `src/deployment.ts` | The plugin `Config` and `Machine`; `resolveDeployment` and `resolveFeishuBot` read the repository and the accounts from the Source settings, each CLI run as Executor shells run it; `SETUP_FIELDS` lists the Source fields setup reads. The code names no person, account or organization |
 | `src/setup.ts` | Setup problems: `SetupError`, with a code, the place that fixes it and the English text the log, the main Session and the panel share |
 | `src/policy.ts` | The Policy: the settings schemas by block, the Policy version, the gate and Mandate revalidation |
@@ -356,6 +361,10 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/app/views/settings.ts` | The settings page's view: each block with its revision, each Source's settings with its kind's form, and the execution environment |
 | `src/app/views/overview.ts` | The overview: Tickets that need a person, problems, the last day's flow and the Executor's load |
 | `src/executor/dsh.ts` | The DshExecutor, `WorkerSlots`, `ticketExecution`, `inputMessage` and `mandateInstructions` |
+| `src/executor/managed.ts` | Per-ticket dispatch between DSH and external CLI executors, preserving the accepted agent across later setting changes |
+| `src/executor/cli.ts` | Claude Code and Codex Assignment execution, native conversation resume, serialized turns, delivery, reports, retries, cancellation and restart recovery |
+| `src/executor/cli-process.ts` | Exact noninteractive Claude Code and Codex invocation, process-group cancellation, native session capture and structured final reports |
+| `src/executor/bridge.ts` | The authenticated, ticket- and turn-scoped loopback transport exposing the real Executor tools to an external CLI |
 | `src/executor/background.ts` | A worker's background work in DeepSeek Harness, the shell jobs its Session owns (`ctx.jobs`) and its subagents (`ctx.subagents`): `runningJobs`, `untilQuiet`, `killJobs`, `collectJobs`, `stopSubagents`, `stopBackground`, `until`, and `cancelled`, the workers whose turn a stop of their subagents cancelled |
 | `src/infra/commands.ts` | `Commands`, the CLI transport: `run`; `api` and `pages`, limited to the configured repository and validated; `lark` as the bot; `git`. `CliError` carries the code a command's output reports, such as a GitHub HTTP status, and a command that prints nothing fails with how it ended, never with its arguments; `validItems` skips and counts the malformed items of a list |
 | `src/infra/environment.ts` | The agent's process environment: command shims, the git configuration and credential helper, `runAsWorker`, and the checks of the environment and of a Ticket's directory |
@@ -434,6 +443,9 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/retry-health.spec.ts`, `tests/role-models.spec.ts` | Model budget retries, and the models of the two roles |
 | `tests/runtime-browser.spec.ts` | Opt-in Chromium check against the built client and isolated Runtime/SQLite/API: active, idle, resumed, stopped runtime, detail and mobile rendering |
 | `tests/runtime.spec.ts` | The whole application on a simulated DeepSeek Harness host, through tools and HTTP |
+| `tests/cli-process.spec.ts` | Exact Claude Code and Codex argv, real child-process spawn acknowledgement, working directory, MCP configuration, fragmented native-session events, structured output, nonzero exits and cancellation |
+| `tests/executor-bridge.spec.ts` | External tool discovery and calls, schema conversion, authentication, active-turn scope, report capture and MCP tool errors |
+| `tests/cli-executor.spec.ts` | Full Runtime integration for external ticket execution, native follow-up resume, real report transactions through the MCP bridge, and restart recovery without a DSH worker Session |
 | `tests/tools.spec.ts` | The Sessions' tools: what `orchestrator_read` reads for each role, and the shapes and checks of the other main Session tools |
 | `tests/images-tools.spec.ts` | Image catalog, tags, image references, shared descriptions, pagination, schema validation, credential stripping, authentication and malformed/upstream failures |
 | `tests/images-live.spec.ts` | Optional read-only live image API smoke; enabled with WORKTABLE_LIVE_PASS |

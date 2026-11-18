@@ -174,6 +174,14 @@ export class Engine {
   assignmentStarted(ticketId: string, assignmentId: string): void {
     this.repo.atomic(() => { this.assignments.started(ticketId, assignmentId) })
   }
+  /** The native Claude Code or Codex conversation ID revealed for a ticket, persisted for its next turn or host restart. */
+  externalSession(ticketId: string, sessionId: string): void {
+    this.repo.atomic(() => {
+      const ticket = this.repo.tickets.get(ticketId)
+      if (!ticket?.execution || ticket.execution.agent === 'dsh' || ticket.execution.externalSession === sessionId) return
+      this.repo.tickets.save({ ...ticket, execution: { ...ticket.execution, externalSession: sessionId } })
+    })
+  }
   /** The worker entered or left an active agent turn; idle waiting does not count as runtime. */
   workerActivity(ticketId: string, assignmentId: string, active: boolean): void {
     this.repo.atomic(() => { this.assignments.activity(ticketId, assignmentId, active) })
@@ -270,5 +278,5 @@ export type EngineForPeople = Pick<Engine, 'stopTicket' | 'retryTicket' | 'reeva
 /** What Settings tells the Engine. */
 export type EngineForSettings = Pick<Engine, 'policyChanged'>
 /** What the Executor tells the Engine, and what its workers ask of it. */
-export type EngineForExecutor = Pick<Engine, 'assignmentStarted' | 'workerActivity' | 'inputsDelivered' | 'inputsRead' | 'turnEnded' | 'deliveryFailed'
+export type EngineForExecutor = Pick<Engine, 'assignmentStarted' | 'workerActivity' | 'externalSession' | 'inputsDelivered' | 'inputsRead' | 'turnEnded' | 'deliveryFailed'
   | 'assignmentInterrupted' | 'report' | 'markUnrelated' | 'handback' | 'followForContext' | 'reply'>

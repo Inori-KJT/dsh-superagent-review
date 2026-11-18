@@ -28,6 +28,18 @@ Executor Sessions run commands without approval as the operator's OS user. Their
 
 The main Session uses `dsh-superagent-router`, with the same 5-second shell and job-wait limits and a smaller tool set for routing. Sessions retain the preset selected at creation. Worker subagents use DeepSeek Harness's `standard` preset.
 
+### Claude Code and Codex workers
+
+Execution settings can select **DSH**, **Claude Code**, or **Codex** for newly accepted Tickets. The main orchestrator always remains a DSH Session. Claude Code and Codex Tickets instead run their installed, authenticated noninteractive CLI in the Ticket directory. The optional CLI model name is passed to that executable; DSH continues to use the configured Session role model.
+
+The selected agent is stored in the Ticket's Execution when it is accepted. Changing the setting therefore affects new Tickets only: follow-ups, retries and restart recovery keep using the Ticket's original agent. Records created before this setting have no stored agent and remain DSH Tickets. External Tickets retain their native Claude Code or Codex conversation ID and resume it for later turns.
+
+An external worker uses its native file and shell tools. Its `orchestrator_*` tools are provided by a ticket- and turn-scoped MCP server, backed by the same transactional tool implementations as DSH workers. A final structured response supplies a report when the worker did not call `orchestrator_report`; a turn without a final ready, blocked, failed or dropped report becomes waiting rather than being assumed complete.
+
+Both CLIs run with permission prompts and sandbox approval disabled, matching the existing `danger-full-access` DSH worker model. They execute as the operator's OS user with its existing CLI authentication. Configure and authenticate each CLI separately before selecting it; dsh-superagent does not install it or store its credentials. The authenticated tool bridge listens only on an ephemeral loopback port and uses a random per-runtime key plus ticket and active-turn checks.
+
+All providers share the configured worker-slot limit. Workspace preparation, delivery, cancellation, transient retries and restart recovery apply to external workers too. External Tickets have no DSH worker Session, DSH transcript or worker-Session link; inspect the native CLI conversation or the Ticket's stored reports and delivery state instead. DSH background-job and subagent tracking does not apply inside a standalone CLI process.
+
 ### Background work and worker slots
 
 When a turn ends with shell jobs or subagents still running, the Ticket keeps its worker slot and stays working. It is not reported as waiting, and the main Session receives no waiting report. A completed job or subagent wakes the Executor with its result in the same slot. Once a turn ends with no background work, the Executor reports waiting normally.

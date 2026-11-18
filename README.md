@@ -82,3 +82,7 @@ or `dsh plugin --profile web add dsh-superagent@<version>`.
 ## License
 
 [MIT](LICENSE)
+
+### External worker CLI installation
+
+Claude Code and Codex workers run as the Web service OS user and inherit its `PATH` and CLI authentication. Installing an editor extension does not necessarily expose a `codex` command to that service. Install the CLI in the service's `PATH`, or set `DSH_CODEX_BIN` / `DSH_CLAUDE_BIN` to its absolute executable path before starting the Web service. These values are executable paths, not shell commands; arguments and shell expansion are not supported. After changing the service environment, restart it when other sessions can safely be interrupted. Verify the CLI version and authentication as that same OS user before retrying a failed ticket. Missing commands and missing ticket directories produce an actionable launch diagnostic without acknowledging input delivery.

@@ -177,3 +177,30 @@ it('clears both proxy casings in direct mode and preserves service values only i
   expect(direct.NO_PROXY).toBe('*'); expect(direct.no_proxy).toBe('*')
   expect(process.env.HTTP_PROXY).toBe('http://old-proxy:80')
 })
+
+it('writes a Codex strict schema and accepts null optional metadata', async () => {
+  const request = await fixture('codex')
+  await executable(request.directory, 'codex', `
+    const fs = require('node:fs'), assert = require('node:assert/strict')
+    const schema = JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf('--output-schema') + 1], 'utf8'))
+    assert.deepEqual([...schema.required].sort(), Object.keys(schema.properties).sort())
+    assert.equal(schema.additionalProperties, false)
+    for (const key of ['human_action','question_for_trigger_id','pr_number','reply_to_trigger_id']) {
+      assert.ok(JSON.stringify(schema.properties[key]).includes('null'))
+    }
+    fs.writeFileSync(process.argv[process.argv.indexOf('--output-last-message') + 1], JSON.stringify({state:'ready',summary:'Strict schema accepted',human_action:null,question_for_trigger_id:null,pr_number:null,reply_to_trigger_id:null}))
+  `)
+  vi.stubEnv('DSH_CODEX_BIN', join(request.directory, 'codex'))
+  expect((await runCli(request)).report).toEqual({state:'ready',summary:'Strict schema accepted',human_action:null})
+})
+
+it('shows the Codex provider error instead of an unrelated stdin notice', async () => {
+  const request = await fixture('codex')
+  await executable(request.directory, 'codex', `
+    process.stderr.write('Reading additional input from stdin...')
+    process.stdout.write(JSON.stringify({type:'turn.failed',error:{message:'Invalid schema for response_format: missing human_action'}})+'\\n')
+    process.exitCode = 1
+  `)
+  vi.stubEnv('DSH_CODEX_BIN', join(request.directory, 'codex'))
+  await expect(runCli(request)).rejects.toThrow('Invalid schema for response_format: missing human_action')
+})

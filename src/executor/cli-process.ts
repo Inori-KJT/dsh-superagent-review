@@ -16,6 +16,13 @@ export const ExternalReportSchema = z.object({
   pr_number: z.number().int().positive().nullish(),
   reply_to_trigger_id: z.string().optional(),
 }).strict()
+/** Codex strict output schemas require every property, with null representing absent metadata. */
+const CodexReportSchema = ExternalReportSchema.extend({
+  human_action: z.string().trim().min(1).max(1000).nullable(),
+  question_for_trigger_id: z.string().nullable(),
+  pr_number: z.number().int().positive().nullable(),
+  reply_to_trigger_id: z.string().nullable(),
+})
 export type ExternalReport = z.infer<typeof ExternalReportSchema>
 
 export interface CliRunRequest {
@@ -83,7 +90,7 @@ export const runCli: CliRunner = async request => {
   await mkdir(request.temporaryDirectory, { recursive: true, mode: 0o700 })
   const schemaPath = join(request.temporaryDirectory, 'report-schema.json')
   const outputPath = join(request.temporaryDirectory, 'last-message.json')
-  await writeFile(schemaPath, JSON.stringify(z.toJSONSchema(ExternalReportSchema)), { mode: 0o600 })
+  await writeFile(schemaPath, JSON.stringify(z.toJSONSchema(request.agent === 'codex' ? CodexReportSchema : ExternalReportSchema)), { mode: 0o600 })
   const bridgeScript = fileURLToPath(new URL('./agent-bridge.js', import.meta.url))
   let sessionId = request.sessionId ?? randomUUID()
   // A locally generated Claude session ID is only an argv candidate until the CLI confirms it; Codex confirms thread.started.
@@ -91,7 +98,7 @@ export const runCli: CliRunner = async request => {
   const argv = cliArguments(request, bridgeScript, schemaPath, outputPath, sessionId)
   const binaryVariable = request.agent === 'codex' ? 'DSH_CODEX_BIN' : 'DSH_CLAUDE_BIN'
   argv[0] = process.env[binaryVariable]?.trim() || argv[0]!
-  let stdout = '', stderr = '', codexMessage = '', codexLines = ''
+  let stdout = '', stderr = '', codexMessage = '', codexLines = '', codexError = ''
   try {
     if (request.signal.aborted) throw new CliProcessError(`${request.agent} was stopped before launch`, durableSessionId, true)
     const child = spawn(argv[0]!, argv.slice(1), { cwd: request.directory, env: { ...cliEnvironment(request.proxy), ...request.bridgeEnvironment },
@@ -107,6 +114,12 @@ export const runCli: CliRunner = async request => {
       codexLines = (lines.pop() ?? '').slice(-(4 << 20))
       for (const line of lines) {
         const event = object(line)
+        if (event?.type === 'error' || event?.type === 'turn.failed') {
+          try {
+            const failure = JSON.parse(line) as { message?: string; error?: { message?: string } }
+            codexError = (failure.error?.message ?? failure.message ?? line).slice(-(64 << 10))
+          } catch { /* JSON parsing was already checked above. */ }
+        }
         if (event?.type === 'thread.started' && typeof event.thread_id === 'string') {
           sessionId = event.thread_id
           durableSessionId = sessionId
@@ -140,7 +153,7 @@ export const runCli: CliRunner = async request => {
       }
     }
     if (request.signal.aborted) throw new CliProcessError(`${request.agent} was stopped before its turn finished`, durableSessionId, true)
-    if (outcome.code !== 0) throw new CliProcessError(stderr.trim() || `${argv[0]} exited with ${outcome.code ?? outcome.signal ?? 'unknown'}`, durableSessionId)
+    if (outcome.code !== 0) throw new CliProcessError(codexError || stderr.trim() || `${argv[0]} exited with ${outcome.code ?? outcome.signal ?? 'unknown'}`, durableSessionId)
     if (request.agent === 'claude-code') {
       const result = claudeResult ?? JSON.parse(stdout) as NonNullable<typeof claudeResult>
       if (result.is_error === true) throw new CliProcessError(typeof result.result === 'string' ? result.result : 'Claude Code reported an error', durableSessionId)
@@ -148,7 +161,7 @@ export const runCli: CliRunner = async request => {
       return { ...durableSessionId ? { sessionId: durableSessionId } : {}, ...candidate !== undefined ? { report: ExternalReportSchema.parse(candidate) } : {} }
     }
     const saved = await readFile(outputPath, 'utf8').catch(() => codexMessage)
-    return { ...durableSessionId ? { sessionId: durableSessionId } : {}, ...saved.trim() ? { report: ExternalReportSchema.parse(JSON.parse(saved)) } : {} }
+    return { ...durableSessionId ? { sessionId: durableSessionId } : {}, ...saved.trim() ? { report: ExternalReportSchema.parse(Object.fromEntries(Object.entries(JSON.parse(saved) as Record<string, unknown>).filter(([key, value]) => value !== null || key === 'human_action'))) } : {} }
   } catch (error) {
     if (error instanceof CliProcessError) throw error
     const message = error instanceof Error ? error.message : String(error)

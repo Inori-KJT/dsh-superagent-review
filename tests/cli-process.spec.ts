@@ -60,11 +60,13 @@ it('runs Claude Code in the ticket directory, acknowledges a real spawn, and par
     const fs = require('node:fs')
     fs.writeFileSync(process.env.CAPTURE, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), ticket: process.env.DSH_SUPERAGENT_TICKET }))
     const session = process.argv.includes('--resume') ? process.argv[process.argv.indexOf('--resume') + 1] : 'claude-session-1'
-    process.stdout.write(JSON.stringify({ session_id: session, is_error: false, structured_output: { state: 'waiting', summary: 'Implemented and tested' } }))
+    process.stdout.write(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'Inspecting regression' }] } }) + '\\n')
+    process.stdout.write(JSON.stringify({ type: 'result', session_id: session, is_error: false, structured_output: { state: 'waiting', summary: 'Implemented and tested' } }) + '\\n')
   `)
   process.env.PATH = `${request.directory}:${path}`
-  const started = vi.fn(), session = vi.fn()
-  const result = await runCli({ ...request, started, session })
+  const started = vi.fn(), session = vi.fn(), output = vi.fn()
+  const result = await runCli({ ...request, started, session, output })
+  expect(output).toHaveBeenCalledWith(expect.stringContaining('Inspecting regression'))
   expect(started).toHaveBeenCalledOnce(); expect(session).toHaveBeenCalledWith('claude-session-1')
   expect(result).toEqual({ sessionId: 'claude-session-1', report: { state: 'waiting', summary: 'Implemented and tested' } })
   const recorded = JSON.parse(await readFile(capture, 'utf8')) as { argv: string[]; cwd: string; ticket: string }
@@ -203,4 +205,14 @@ it('shows the Codex provider error instead of an unrelated stdin notice', async 
   `)
   vi.stubEnv('DSH_CODEX_BIN', join(request.directory, 'codex'))
   await expect(runCli(request)).rejects.toThrow('Invalid schema for response_format: missing human_action')
+})
+
+it('keeps the Claude result after a transcript exceeds the bounded diagnostic buffer', async () => {
+  const request = await fixture('claude-code')
+  await executable(request.directory, 'claude', `
+    process.stdout.write(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'x'.repeat(5 << 20) }] } }) + '\\n')
+    process.stdout.write(JSON.stringify({ type: 'result', session_id: 'long-conversation', structured_output: { state: 'waiting', summary: 'Long turn completed' } }) + '\\n')
+  `)
+  process.env.PATH = `${request.directory}:${path}`
+  expect(await runCli(request)).toMatchObject({ sessionId: 'long-conversation', report: { summary: 'Long turn completed' } })
 })

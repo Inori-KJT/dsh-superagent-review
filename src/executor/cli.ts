@@ -27,7 +27,7 @@ interface Turn extends ExternalTurn { started: boolean; promise?: Promise<void> 
 /** Host dependencies for external CLI ticket workers. The main orchestrator remains a DSH Session. */
 export interface CliExecutorHost extends Omit<ExecutorHost, 'sessions' | 'health' | 'engine'> {
   readonly engine: ExecutorHost['engine'] & Pick<EngineForExecutor, 'externalSession'>
-  readonly sessions: Pick<Sessions, 'relay'>
+  readonly sessions: Pick<Sessions, 'relay' | 'externalEcho'>
   readonly prompts: Pick<Prompts, 'current' | 'compose'>
   readonly slots: WorkerSlots
   tools(ticket: Ticket): Tool[]
@@ -225,9 +225,19 @@ export class CliExecutor implements Executor {
     if (agent !== 'claude-code' && agent !== 'codex') return
     this.active.set(ticketId, turn)
     this.host.engine.workerActivity(ticketId, assignmentId, true)
+    const backend = agent === 'codex' ? 'Codex' : 'Claude Code'
+    let echoTail = Promise.resolve()
+    let sequence = 0
+    const echo = (text: string) => {
+      const requestId = `${turn.id}:${sequence++}`
+      echoTail = echoTail.then(() => this.host.sessions.externalEcho(initial, requestId, text)).catch(error => {
+        this.host.context.logger.warn('Could not persist external executor output: %s', String(error))
+      })
+    }
     let prompt = message
     let sessionId = initial.execution?.externalSession
     try {
+      await this.host.sessions.externalEcho(initial, `${turn.id}:input`, `[${backend}] 输入\n\n${message}`)
       for (let attempt = 0; ; attempt++) {
         if (!this.current(ticketId, assignmentId)) return
         // Keep the turn (and its original input) queued in-process while paused; acknowledged delivery must not be requeued empty.
@@ -238,17 +248,22 @@ export class CliExecutor implements Executor {
             prompt, ...sessionId ? { sessionId } : {},
             bridgeEnvironment: this.bridge.environment(ticketId, turn.id),
             signal: AbortSignal.any([turn.controller.signal, this.host.lifetime]),
+            output: text => echo(`[${backend}] ${text}`),
             started: () => {
               turn.started = true
               if (inputs.length) this.host.engine.inputsDelivered(ticketId, assignmentId, inputs)
             },
             session: id => { sessionId = id; this.saveSession(ticketId, id) } })
+          echo(`[${backend}] 回合结束\n\n${JSON.stringify(result.report ?? { state: 'waiting' })}`)
+          await echoTail
           sessionId = result.sessionId
           if (result.sessionId) this.saveSession(ticketId, result.sessionId)
           if (inputs.length) this.host.engine.inputsRead(ticketId, inputs)
           await this.finish(turn, ticketId, assignmentId, result)
           return
         } catch (error) {
+          echo(`[${backend}] 执行异常\n\n${String(error)}`)
+          await echoTail
           if (error instanceof CliProcessError && error.sessionId) {
             sessionId = error.sessionId
             this.saveSession(ticketId, error.sessionId)

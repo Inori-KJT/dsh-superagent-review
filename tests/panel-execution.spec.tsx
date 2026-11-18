@@ -312,3 +312,11 @@ it('saves external CLI proxy modes, restores custom values and hides them for DS
   await click('DSH')
   expect(text()).not.toContain(en.executorProxyHint)
 })
+
+it.each([['codex', 'Codex'], ['claude-code', 'Claude Code']] as const)('labels the %s backend beside its transcript Session', async (backend, label) => {
+  server.ticketDetails.t1!.executorBackend = backend
+  await mount()
+  await click(all('.dt-open').find(button => button.textContent === '修复回归')!)
+  expect(document.querySelector('.dt-page-head')?.textContent ?? text()).toContain(label)
+  expect(text()).toContain(zh.openSession)
+})

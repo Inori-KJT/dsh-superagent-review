@@ -478,7 +478,8 @@ export class DshExecutor implements Executor {
   /** Returns the stored ticket for `agent` when it is a worker session, or undefined otherwise. */
   private ticketOf(agent: Agent): Ticket | undefined {
     const ticketId = ticketOfSession(agent.id)
-    return ticketId === undefined ? undefined : this.host.store.tickets.get(ticketId)
+    const ticket = ticketId === undefined ? undefined : this.host.store.tickets.get(ticketId)
+    return ticket?.execution?.agent && ticket.execution.agent !== 'dsh' ? undefined : ticket
   }
   /** Subscribes to host `agent/status`, `agent/inbox/claimed`, `session/event` and `agent/error` events for worker sessions. Call once at startup. */
   install(): void {

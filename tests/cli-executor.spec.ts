@@ -3,6 +3,7 @@ import { createConnection } from 'node:net'
 import { feishu, startRuntime, type Host } from './fixtures/host.ts'
 import type { CliRunRequest, CliRunner } from '../src/executor/cli-process.ts'
 import { CliProcessError } from '../src/executor/cli-process.ts'
+import { agentEvents, type Agent } from '@deepseek-ai/dsh-agent'
 import { latestReport } from '../src/core/index.ts'
 
 const hosts: Host[] = []
@@ -27,18 +28,28 @@ async function bridgeCall(request: CliRunRequest, name: string, args: unknown): 
   })
 }
 
-it('executes a new ticket in Claude Code and resumes its native conversation for a follow-up, without creating a DSH worker', async () => {
+it('executes a new ticket in Claude Code and resumes its native conversation for a follow-up, with a backend-labelled echo Session', async () => {
   const requests: CliRunRequest[] = []
   const runner: CliRunner = async request => {
-    requests.push(request); request.started?.(); request.session?.('claude-native-1')
+    requests.push(request); request.started?.(); request.session?.('claude-native-1'); request.output?.('Working on the regression')
     return { sessionId: 'claude-native-1', report: { state: 'waiting', summary: `Turn ${requests.length} complete` } }
   }
   const host = await externalHost('claude-code', runner)
   const { ticket } = await host.acceptedTicket(feishu('1', '@bot 修一下回归'))
+  const echo = host.agents.get(`worker-${ticket.id}`)!
+  expect(echo.inject.mock.calls.map(([message]) => JSON.stringify(message))).toEqual(expect.arrayContaining([
+    expect.stringContaining('Claude Code'), expect.stringContaining('Working on the regression'), expect.stringContaining('Turn 1 complete'),
+  ]))
+  expect(echo.followup).not.toHaveBeenCalled()
+  expect(echo.steer).not.toHaveBeenCalled()
+  const fallback = vi.fn(async () => ({ kind: 'enter' as const, messages: [] }))
+  expect(await agentEvents(host.ctx, echo as unknown as Agent).waterfall('agent/pre-step', { turn: 1, step: 1, messages: [], signal: new AbortController().signal }, fallback)).toEqual({ kind: 'reject' })
+  expect(fallback).not.toHaveBeenCalled()
+  expect(host.ctx.sessionController.rename).toHaveBeenCalledWith({ sessionId: `worker-${ticket.id}`, title: `[Claude Code] ${ticket.title}` })
   expect(requests).toHaveLength(1)
   expect(requests[0]).toMatchObject({ agent: 'claude-code', model: 'external-test-model', directory: ticket.execution!.directory, proxy: { mode: 'custom', url: 'http://proxy.example.com:8080', noProxy: '.internal' } })
   expect(requests[0]!.sessionId).toBeUndefined(); expect(requests[0]!.prompt).toContain('dsh_superagent MCP server')
-  expect(host.agents.has(`worker-${ticket.id}`)).toBe(false)
+  expect(host.agents.has(`worker-${ticket.id}`)).toBe(true)
   expect(host.runtime.store.tickets.get(ticket.id)).toMatchObject({ execution: { agent: 'claude-code', externalSession: 'claude-native-1' } })
   expect(latestReport(host.runtime.store.tickets.get(ticket.id)!)).toMatchObject({ state: 'waiting', summary: 'Turn 1 complete' })
 
@@ -64,7 +75,7 @@ it('runs orchestrator_report through the authenticated MCP bridge and deduplicat
   expect(stored.ended).toMatchObject({ outcome: 'completed', by: 'executor' })
   expect(stored.assignments).toHaveLength(1); expect(latestReport(stored)).toMatchObject(report)
   expect(host.relays(host.runtime.masterId).filter(item => item.kind === 'worker_report')).toHaveLength(1)
-  expect(host.agents.has(`worker-${ticket.id}`)).toBe(false)
+  expect(host.agents.has(`worker-${ticket.id}`)).toBe(true)
 })
 
 it('does not retry or overwrite a committed terminal report when the CLI then fails transiently', async () => {

@@ -441,11 +441,12 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/health.spec.ts` | One health entry per part, each cleared by its own next success |
 | `tests/delivery.spec.ts` | `AgentDelivery` |
 | `tests/retry-health.spec.ts`, `tests/role-models.spec.ts` | Model budget retries, and the models of the two roles |
+| `tests/external-browser.spec.ts` | Opt-in Chromium checks for Codex and Claude Code backend labels and transcript Session navigation with isolated CLI runners |
 | `tests/runtime-browser.spec.ts` | Opt-in Chromium check against the built client and isolated Runtime/SQLite/API: active, idle, resumed, stopped runtime, detail and mobile rendering |
 | `tests/runtime.spec.ts` | The whole application on a simulated DeepSeek Harness host, through tools and HTTP |
 | `tests/cli-process.spec.ts` | Exact Claude Code and Codex argv, real child-process spawn acknowledgement, working directory, MCP configuration, fragmented native-session events, structured output, nonzero exits and cancellation |
 | `tests/executor-bridge.spec.ts` | External tool discovery and calls, schema conversion, authentication, active-turn scope, report capture and MCP tool errors |
-| `tests/cli-executor.spec.ts` | Full Runtime integration for external ticket execution, native follow-up resume, real report transactions through the MCP bridge, and restart recovery without a DSH worker Session |
+| `tests/cli-executor.spec.ts` | Full Runtime integration for external ticket execution, native follow-up resume, real report transactions through the MCP bridge, and restart recovery with a backend-labelled transcript Session |
 | `tests/tools.spec.ts` | The Sessions' tools: what `orchestrator_read` reads for each role, and the shapes and checks of the other main Session tools |
 | `tests/images-tools.spec.ts` | Image catalog, tags, image references, shared descriptions, pagination, schema validation, credential stripping, authentication and malformed/upstream failures |
 | `tests/images-live.spec.ts` | Optional read-only live image API smoke; enabled with WORKTABLE_LIVE_PASS |

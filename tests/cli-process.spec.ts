@@ -8,6 +8,7 @@ const directories: string[] = []
 const path = process.env.PATH
 afterEach(async () => {
   process.env.PATH = path
+  vi.unstubAllEnvs()
   vi.restoreAllMocks()
   await Promise.all(directories.splice(0).map(directory => rm(directory, { recursive: true, force: true })))
 })
@@ -116,4 +117,31 @@ it('cancels the child process group and reports an aborted turn', async () => {
   await executable(request.directory, 'codex', `setInterval(() => {}, 1000)`)
   process.env.PATH = `${request.directory}:${path}`
   await expect(runCli({ ...request, signal: controller.signal, started: () => controller.abort() })).rejects.toMatchObject({ aborted: true })
+})
+
+it.each(['claude-code', 'codex'] as const)('runs %s from an explicit executable path outside PATH', async agent => {
+  const request = await fixture(agent)
+  const name = agent === 'codex' ? 'codex custom' : 'claude custom'
+  await executable(request.directory, name, agent === 'codex'
+    ? `require('node:fs').writeFileSync(process.argv[process.argv.indexOf('--output-last-message') + 1], JSON.stringify({state:'ready', summary:'Explicit CLI ran'}))`
+    : `process.stdout.write(JSON.stringify({structured_output:{state:'ready', summary:'Explicit CLI ran'}}))`)
+  vi.stubEnv(agent === 'codex' ? 'DSH_CODEX_BIN' : 'DSH_CLAUDE_BIN', join(request.directory, name))
+  const started = vi.fn()
+  expect((await runCli({ ...request, started })).report?.summary).toBe('Explicit CLI ran')
+  expect(started).toHaveBeenCalledOnce()
+})
+
+it('explains service PATH and override when the configured executable is missing', async () => {
+  const request = await fixture('codex'), started = vi.fn()
+  vi.stubEnv('DSH_CODEX_BIN', join(request.directory, 'missing-codex'))
+  await expect(runCli({ ...request, started })).rejects.toThrow('set DSH_CODEX_BIN to an absolute CLI path')
+  expect(started).not.toHaveBeenCalled()
+})
+
+it('also diagnoses a missing working directory without acknowledging delivery', async () => {
+  const request = await fixture('codex'), started = vi.fn()
+  vi.stubEnv('DSH_CODEX_BIN', process.execPath)
+  request.directory = join(request.directory, 'missing-directory')
+  await expect(runCli({ ...request, started })).rejects.toThrow('Check that the ticket directory exists')
+  expect(started).not.toHaveBeenCalled()
 })

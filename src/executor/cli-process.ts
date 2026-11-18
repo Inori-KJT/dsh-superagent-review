@@ -76,6 +76,8 @@ export const runCli: CliRunner = async request => {
   // A locally generated Claude session ID is only an argv candidate until the CLI confirms it; Codex confirms thread.started.
   let durableSessionId = request.sessionId
   const argv = cliArguments(request, bridgeScript, schemaPath, outputPath, sessionId)
+  const binaryVariable = request.agent === 'codex' ? 'DSH_CODEX_BIN' : 'DSH_CLAUDE_BIN'
+  argv[0] = process.env[binaryVariable]?.trim() || argv[0]!
   let stdout = '', stderr = '', codexMessage = '', codexLines = ''
   try {
     if (request.signal.aborted) throw new CliProcessError(`${request.agent} was stopped before launch`, durableSessionId, true)
@@ -136,6 +138,10 @@ export const runCli: CliRunner = async request => {
     return { ...durableSessionId ? { sessionId: durableSessionId } : {}, ...saved.trim() ? { report: ExternalReportSchema.parse(JSON.parse(saved)) } : {} }
   } catch (error) {
     if (error instanceof CliProcessError) throw error
-    throw new CliProcessError(error instanceof Error ? error.message : String(error), durableSessionId, request.signal.aborted)
+    const message = error instanceof Error ? error.message : String(error)
+    const missing = (error as NodeJS.ErrnoException)?.code === 'ENOENT'
+    throw new CliProcessError(missing
+      ? `${message}. Check that the ticket directory exists and ${argv[0]} is executable in the Web service PATH; set ${binaryVariable} to an absolute CLI path if needed. CLI authentication must be configured for the Web service OS user.`
+      : message, durableSessionId, request.signal.aborted)
   } finally { await rm(request.temporaryDirectory, { recursive: true, force: true }).catch(() => {}) }
 }

@@ -37,9 +37,10 @@ it('executes a new ticket in Claude Code and resumes its native conversation for
   const host = await externalHost('claude-code', runner)
   const { ticket } = await host.acceptedTicket(feishu('1', '@bot 修一下回归'))
   const echo = host.agents.get(`worker-${ticket.id}`)!
-  expect(echo.inject.mock.calls.map(([message]) => JSON.stringify(message))).toEqual(expect.arrayContaining([
+  expect(echo.session.append.mock.calls.map(([, message]) => JSON.stringify(message))).toEqual(expect.arrayContaining([
     expect.stringContaining('Claude Code'), expect.stringContaining('Working on the regression'), expect.stringContaining('Turn 1 complete'),
   ]))
+  expect(echo.inject).not.toHaveBeenCalled()
   expect(echo.followup).not.toHaveBeenCalled()
   expect(echo.steer).not.toHaveBeenCalled()
   const fallback = vi.fn(async () => ({ kind: 'enter' as const, messages: [] }))

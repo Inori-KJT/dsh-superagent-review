@@ -144,3 +144,50 @@ it('tells whether the Session holds a message: one waiting in its inbox, one it 
   const restored = fixture([f.steer.mock.calls[0]![0]])
   expect([await restored.holds('request'), await restored.holds('other')]).toEqual([true, false])
 })
+
+it('records external transcripts on a real live Session immediately, without an Agent turn or inbox injection', async () => {
+  const { default: SessionStore, Session } = await import('@deepseek-ai/dsh-session')
+  const ctx = new Context()
+  await ctx.plugin(SessionStore)
+  try {
+    const session = ctx.sessions.create(SessionId('external-transcript'))
+    const persisted: SessionEvent[] = []
+    ctx.on('session/event', (_session, event) => { persisted.push(event) })
+    const inject = vi.fn(), steer = vi.fn(), followup = vi.fn()
+    const agent = { id: session.id, session, inject, steer, followup,
+      inbox: { nextTurn: [], nextStep: [] } } as unknown as Agent
+    ctx.reflect.provide('agents', new Map([[agent.id, agent]]))
+    const flush = vi.fn(async () => {})
+    ctx.reflect.provide('sessionPersistence', {
+      flush, open: async () => ({ read: async (offset: number) => ({ events: offset ? [] : persisted }), [Symbol.asyncDispose]: async () => {} }),
+    })
+    const delivery = new AgentDelivery(ctx)
+    const signal = new AbortController().signal
+    await delivery.send(agent, 'codex-output', 'Codex: Inspecting source files', { record: 'Codex · Inspecting source files' }, signal)
+    expect(inject).not.toHaveBeenCalled(); expect(steer).not.toHaveBeenCalled(); expect(followup).not.toHaveBeenCalled()
+    expect(agent.inbox).toEqual({ nextTurn: [], nextStep: [] })
+    expect(persisted).toHaveLength(1)
+    expect(session.snapshotEvents()).toEqual(persisted)
+    expect(persisted[0]).toMatchObject({ type: 'user/message', surfaceOp: 'append', data: {
+      content: [{ type: 'text', text: 'Codex: Inspecting source files' }], source: { kind: 'dsh-superagent', form: 'notice' },
+    } })
+    expect(flush).toHaveBeenCalled()
+    await delivery.send(agent, 'codex-output', 'duplicate', { record: 'Codex' }, signal)
+    expect(persisted).toHaveLength(1)
+    const queued = { ...persisted[0]!.data as UserMessage, id: 'dsh-superagent:old-output' as UserMessage['id'] }
+    const pending = agent.inbox.nextStep as UserMessage[]
+    pending.push(queued)
+    Object.assign(agent.inbox, { remove: vi.fn((id: string) => {
+      const index = pending.findIndex(message => message.id === id)
+      if (index < 0) return false
+      pending.splice(index, 1); return true
+    }) })
+    await delivery.recordPending(agent)
+    expect(pending).toEqual([])
+    expect(persisted).toHaveLength(2)
+    await delivery.recordPending(agent)
+    expect(persisted).toHaveLength(2)
+    const replay = Session.create(session.id, JSON.parse(JSON.stringify(persisted)))
+    expect(replay.snapshotEvents().filter(event => event.type === 'user/message')).toEqual(persisted)
+  } finally { await ctx.fiber.dispose() }
+})

@@ -169,7 +169,8 @@ export class Sessions {
     }
     if ('error' in result) throw result.error
     await this.ctx.sessionController.rename({ sessionId: id as SessionId, title: `[${backend}] ${ticket.title}` })
-    await this.agentDelivery.send(result.agent, key(requestId), text, { inject: `${backend} · 执行回显` }, this.host.lifetime)
+    await this.agentDelivery.recordPending(result.agent)
+    await this.agentDelivery.send(result.agent, key(requestId), text, { record: `${backend} · ${text.replace(/\s+/g, ' ').slice(0, 160)}` }, this.host.lifetime)
   }
   /** Returns whether `sessionId` already holds the message delivered under `requestId`, or `false` if the session does not exist. */
   async holds(sessionId: string, requestId: string): Promise<boolean> {
@@ -253,7 +254,10 @@ export class Sessions {
     const master = agent.id === host.masterId
     const ticket = master ? undefined : this.ticketOf(agent)
     if (!master && !ticket) { this.limitSubagent(agent); return }
-    if (ticket?.execution?.agent && ticket.execution.agent !== 'dsh') return
+    if (ticket?.execution?.agent && ticket.execution.agent !== 'dsh') {
+      await this.agentDelivery.recordPending(agent)
+      return
+    }
     const binding: SessionBinding = { disposers: [] }
     this.bindings.set(agent, binding)
     this.retryHealth.restore(agent.id, agent.session.snapshotEvents())

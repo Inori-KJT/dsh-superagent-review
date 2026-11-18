@@ -93,4 +93,4 @@ Claude Code and Codex workers run as the Web service OS user and inherit its `PA
 
 ### External executor transcripts
 
-Claude Code and Codex tickets expose a per-ticket Session in the Superagent panel. Its title identifies the backend (`[Claude Code]` / `[Codex]`); input, structured CLI activity, final reports and failures are persisted as labelled notices without waking a DSH model. Native CLI conversation IDs remain separate and are reused for follow-up execution. Existing external tickets gain their transcript when their next turn runs.
+Claude Code and Codex tickets expose a per-ticket Session in the Superagent panel. Its title identifies the backend (`[Claude Code]` / `[Codex]`); input, structured CLI activity, final reports and failures are appended directly to the Session event log as labelled transcript messages, without using the Agent inbox or waking a DSH model. Native CLI conversation IDs remain separate and are reused for follow-up execution. Older queued transcript notices are recovered into history when the external Session is loaded. CLI activity that was never captured cannot be reconstructed.

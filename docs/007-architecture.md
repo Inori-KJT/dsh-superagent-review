@@ -364,6 +364,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/executor/dsh.ts` | The DshExecutor, `WorkerSlots`, `ticketExecution`, `inputMessage` and `mandateInstructions` |
 | `src/executor/managed.ts` | Per-ticket dispatch between DSH and external CLI executors, preserving the accepted agent across later setting changes |
 | `src/executor/cli.ts` | Claude Code and Codex Assignment execution, native conversation resume, serialized turns, delivery, reports, retries, cancellation and restart recovery |
+| `src/executor/codex-appserver.ts` | Durable Codex app-server JSON-RPC turns, native resume, MCP configuration, completed activity and cancellation |
 | `src/executor/cli-process.ts` | Exact noninteractive Claude Code and Codex invocation, process-group cancellation, native session capture and structured final reports |
 | `src/executor/bridge.ts` | The authenticated, ticket- and turn-scoped loopback transport exposing the real Executor tools to an external CLI |
 | `src/executor/background.ts` | A worker's background work in DeepSeek Harness, the shell jobs its Session owns (`ctx.jobs`) and its subagents (`ctx.subagents`): `runningJobs`, `untilQuiet`, `killJobs`, `collectJobs`, `stopSubagents`, `stopBackground`, `until`, and `cancelled`, the workers whose turn a stop of their subagents cancelled |
@@ -446,6 +447,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/external-browser.spec.ts` | Opt-in Chromium checks for Codex and Claude Code backend labels and transcript Session navigation with isolated CLI runners |
 | `tests/runtime-browser.spec.ts` | Opt-in Chromium check against the built client and isolated Runtime/SQLite/API: active, idle, resumed, stopped runtime, detail and mobile rendering |
 | `tests/runtime.spec.ts` | The whole application on a simulated DeepSeek Harness host, through tools and HTTP |
+| `tests/codex-appserver.spec.ts` | Durable start/resume, early notifications, thread isolation, strict reports, failures, malformed protocol and cancellation |
 | `tests/cli-process.spec.ts` | Exact Claude Code and Codex argv, real child-process spawn acknowledgement, working directory, MCP configuration, fragmented native-session events, structured output, nonzero exits and cancellation |
 | `tests/executor-bridge.spec.ts` | External tool discovery and calls, schema conversion, authentication, active-turn scope, report capture and MCP tool errors |
 | `tests/cli-executor.spec.ts` | Full Runtime integration for external ticket execution, native follow-up resume, real report transactions through the MCP bridge, and restart recovery with a backend-labelled transcript Session |

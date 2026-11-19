@@ -26,7 +26,7 @@ async function executable(directory: string, name: string, body: string): Promis
 
 it('builds exact new and resumed Claude Code invocations with an authenticated MCP server', async () => {
   const request = await fixture('claude-code'); request.model = 'claude-opus-5-5'
-  const argv = cliArguments(request, '/pkg/agent-bridge.js', '/tmp/schema.json', '/tmp/output.json', 'native-new')
+  const argv = cliArguments(request, '/pkg/agent-bridge.js', 'native-new')
   expect(argv.slice(0, 4)).toEqual(['claude', '--print', 'Fix the bug', '--output-format'])
   expect(argv).toContain('--dangerously-skip-permissions'); expect(argv).toContain('--strict-mcp-config')
   expect(argv.slice(-4)).toEqual(['--model', 'claude-opus-5-5', '--session-id', 'native-new'])
@@ -34,23 +34,8 @@ it('builds exact new and resumed Claude Code invocations with an authenticated M
   expect(mcp.mcpServers.dsh_superagent.args).toEqual(['/pkg/agent-bridge.js'])
   expect(mcp.mcpServers.dsh_superagent.env).toMatchObject({ DSH_SUPERAGENT_TICKET: 'ticket-1', DSH_SUPERAGENT_TURN: 'turn-1' })
   request.sessionId = 'native-existing'
-  const resumed = cliArguments(request, '/pkg/agent-bridge.js', '/tmp/schema.json', '/tmp/output.json', 'native-existing')
+  const resumed = cliArguments(request, '/pkg/agent-bridge.js', 'native-existing')
   expect(resumed.slice(-4)).toEqual(['--model', 'claude-opus-5-5', '--resume', 'native-existing'])
-})
-
-it('builds exact new and resumed Codex invocations with native output schema and MCP configuration', async () => {
-  const request = await fixture('codex'); request.model = 'codex-test-model'
-  const argv = cliArguments(request, '/pkg/agent-bridge.js', '/tmp/schema.json', '/tmp/output.json', 'unused-local-id')
-  expect(argv.slice(0, 2)).toEqual(['codex', 'exec']); expect(argv.at(-1)).toBe('Fix the bug')
-  expect(argv).toContain('--dangerously-bypass-approvals-and-sandbox'); expect(argv).toContain('--skip-git-repo-check')
-  expect(argv).not.toContain('unused-local-id')
-  expect(argv[argv.indexOf('--output-last-message') + 1]).toBe('/tmp/output.json')
-  expect(argv[argv.indexOf('--output-schema') + 1]).toBe('/tmp/schema.json')
-  expect(argv.some(value => value === 'mcp_servers.dsh_superagent.args=["/pkg/agent-bridge.js"]')).toBe(true)
-  request.sessionId = 'codex-native-id'
-  const resumed = cliArguments(request, '/pkg/agent-bridge.js', '/tmp/schema.json', '/tmp/output.json', 'codex-native-id')
-  expect(resumed.slice(0, 3)).toEqual(['codex', 'exec', 'resume'])
-  expect(resumed.at(-2)).toBe('codex-native-id'); expect(resumed.at(-1)).toBe('Fix the bug')
 })
 
 it('runs Claude Code in the ticket directory, acknowledges a real spawn, and parses its native session and structured report', async () => {
@@ -74,33 +59,12 @@ it('runs Claude Code in the ticket directory, acknowledges a real spawn, and par
   expect(recorded.argv.at(-2)).toBe('--session-id'); expect(recorded.argv.at(-1)).toEqual(expect.any(String))
 })
 
-it('buffers fragmented Codex JSONL, captures thread.started, and reads the final structured message', async () => {
-  const request = await fixture('codex'), output = join(request.temporaryDirectory, 'last-message.json')
-  await executable(request.directory, 'codex', `
-    const fs = require('node:fs')
-    const file = process.argv[process.argv.indexOf('--output-last-message') + 1]
-    process.stdout.write('{"type":"thread.star')
-    setTimeout(() => {
-      process.stdout.write('ted","thread_id":"codex-thread-9"}\\n{"type":"item.completed","item":{"type":"agent_message","text":"ignored fallback"}}\\n', () => {
-        fs.writeFileSync(file, JSON.stringify({ state: 'ready', summary: 'PR is ready' }))
-        process.exit(0)
-      })
-    }, 10)
-  `)
-  process.env.PATH = `${request.directory}:${path}`
-  const session = vi.fn()
-  const result = await runCli({ ...request, session })
-  expect(session).toHaveBeenCalledWith('codex-thread-9')
-  expect(result).toEqual({ sessionId: 'codex-thread-9', report: { state: 'ready', summary: 'PR is ready' } })
-  expect(output).toContain(request.temporaryDirectory)
-})
-
-it.each(['claude-code', 'codex'] as const)('does not acknowledge delivery or invent a native session when %s cannot spawn', async agent => {
+it.each(['claude-code'] as const)('does not acknowledge delivery or invent a native session when %s cannot spawn', async agent => {
   const request = await fixture(agent); process.env.PATH = join(request.directory, 'missing')
   const started = vi.fn(), session = vi.fn()
   const error = await runCli({ ...request, started, session }).catch((error: unknown) => error)
   expect(error).toBeInstanceOf(Error)
-  expect((error as Error).message).toMatch(new RegExp(`ENOENT|spawn ${agent === 'codex' ? 'codex' : 'claude'}`))
+  expect((error as Error).message).toMatch(new RegExp(`ENOENT|spawn ${'claude'}`))
   expect(error).toMatchObject({ sessionId: undefined })
   expect(started).not.toHaveBeenCalled(); expect(session).not.toHaveBeenCalled()
 })
@@ -114,46 +78,22 @@ it('surfaces nonzero exits and malformed structured output instead of treating t
   await expect(runCli(request)).rejects.toThrow()
 })
 
-it('cancels the child process group and reports an aborted turn', async () => {
-  const request = await fixture('codex'), controller = new AbortController()
-  await executable(request.directory, 'codex', `setInterval(() => {}, 1000)`)
-  process.env.PATH = `${request.directory}:${path}`
-  await expect(runCli({ ...request, signal: controller.signal, started: () => controller.abort() })).rejects.toMatchObject({ aborted: true })
-})
-
-it.each(['claude-code', 'codex'] as const)('runs %s from an explicit executable path outside PATH', async agent => {
+it.each(['claude-code'] as const)('runs %s from an explicit executable path outside PATH', async agent => {
   const request = await fixture(agent)
-  const name = agent === 'codex' ? 'codex custom' : 'claude custom'
-  await executable(request.directory, name, agent === 'codex'
-    ? `require('node:fs').writeFileSync(process.argv[process.argv.indexOf('--output-last-message') + 1], JSON.stringify({state:'ready', summary:'Explicit CLI ran'}))`
-    : `process.stdout.write(JSON.stringify({structured_output:{state:'ready', summary:'Explicit CLI ran'}}))`)
-  vi.stubEnv(agent === 'codex' ? 'DSH_CODEX_BIN' : 'DSH_CLAUDE_BIN', join(request.directory, name))
+  const name = 'claude custom'
+  await executable(request.directory, name, `process.stdout.write(JSON.stringify({structured_output:{state:'ready', summary:'Explicit CLI ran'}}))`)
+  vi.stubEnv('DSH_CLAUDE_BIN', join(request.directory, name))
   const started = vi.fn()
   expect((await runCli({ ...request, started })).report?.summary).toBe('Explicit CLI ran')
   expect(started).toHaveBeenCalledOnce()
 })
 
-it('explains service PATH and override when the configured executable is missing', async () => {
-  const request = await fixture('codex'), started = vi.fn()
-  vi.stubEnv('DSH_CODEX_BIN', join(request.directory, 'missing-codex'))
-  await expect(runCli({ ...request, started })).rejects.toThrow('set DSH_CODEX_BIN to an absolute CLI path')
-  expect(started).not.toHaveBeenCalled()
-})
-
-it('also diagnoses a missing working directory without acknowledging delivery', async () => {
-  const request = await fixture('codex'), started = vi.fn()
-  vi.stubEnv('DSH_CODEX_BIN', process.execPath)
-  request.directory = join(request.directory, 'missing-directory')
-  await expect(runCli({ ...request, started })).rejects.toThrow('Check that the ticket directory exists')
-  expect(started).not.toHaveBeenCalled()
-})
-
-it.each(['claude-code', 'codex'] as const)('passes a custom proxy to the %s child without mutating the service environment', async agent => {
+it.each(['claude-code'] as const)('passes a custom proxy to the %s child without mutating the service environment', async agent => {
   const request = await fixture(agent)
   const capture = join(request.directory, 'environment.json')
   vi.stubEnv('HTTPS_PROXY', 'http://inherited.invalid:80')
   vi.stubEnv('https_proxy', 'http://lowercase.invalid:80')
-  await executable(request.directory, agent === 'codex' ? 'codex' : 'claude', `
+  await executable(request.directory, 'claude', `
     const fs = require('node:fs')
     fs.writeFileSync(${JSON.stringify(capture)}, JSON.stringify(process.env))
     const report = {state:'ready',summary:'Proxy environment captured'}
@@ -178,33 +118,6 @@ it('clears both proxy casings in direct mode and preserves service values only i
   for (const key of ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy']) expect(direct[key]).toBeUndefined()
   expect(direct.NO_PROXY).toBe('*'); expect(direct.no_proxy).toBe('*')
   expect(process.env.HTTP_PROXY).toBe('http://old-proxy:80')
-})
-
-it('writes a Codex strict schema and accepts null optional metadata', async () => {
-  const request = await fixture('codex')
-  await executable(request.directory, 'codex', `
-    const fs = require('node:fs'), assert = require('node:assert/strict')
-    const schema = JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf('--output-schema') + 1], 'utf8'))
-    assert.deepEqual([...schema.required].sort(), Object.keys(schema.properties).sort())
-    assert.equal(schema.additionalProperties, false)
-    for (const key of ['human_action','question_for_trigger_id','pr_number','reply_to_trigger_id']) {
-      assert.ok(JSON.stringify(schema.properties[key]).includes('null'))
-    }
-    fs.writeFileSync(process.argv[process.argv.indexOf('--output-last-message') + 1], JSON.stringify({state:'ready',summary:'Strict schema accepted',human_action:null,question_for_trigger_id:null,pr_number:null,reply_to_trigger_id:null}))
-  `)
-  vi.stubEnv('DSH_CODEX_BIN', join(request.directory, 'codex'))
-  expect((await runCli(request)).report).toEqual({state:'ready',summary:'Strict schema accepted',human_action:null})
-})
-
-it('shows the Codex provider error instead of an unrelated stdin notice', async () => {
-  const request = await fixture('codex')
-  await executable(request.directory, 'codex', `
-    process.stderr.write('Reading additional input from stdin...')
-    process.stdout.write(JSON.stringify({type:'turn.failed',error:{message:'Invalid schema for response_format: missing human_action'}})+'\\n')
-    process.exitCode = 1
-  `)
-  vi.stubEnv('DSH_CODEX_BIN', join(request.directory, 'codex'))
-  await expect(runCli(request)).rejects.toThrow('Invalid schema for response_format: missing human_action')
 })
 
 it('keeps the Claude result after a transcript exceeds the bounded diagnostic buffer', async () => {

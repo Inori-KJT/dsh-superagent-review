@@ -32,17 +32,27 @@ export const externalTranscriptDefinition: ConversationNodeDefinition<Transcript
   }),
 }
 
+/** A strict final report is shown as its human-readable summary; diagnostics remain expandable. */
+function reportText(text: string): string {
+  try {
+    const report = JSON.parse(text) as { state?: unknown; summary?: unknown }
+    if (typeof report.state === 'string' && typeof report.summary === 'string') return report.summary
+  } catch { /* Native commentary is ordinary text. */ }
+  return text
+}
+
 /** Display native agent text directly and keep diagnostic/tool events expandable. */
 export function ExternalTranscriptRow({ node }: { node: { data: Transcript } }) {
   const text = node.data.text
   const prefix = text.match(/^\[(Codex|Claude Code)\] /)?.[0] ?? ''
   const raw = text.slice(prefix.length)
   try {
-    const event = JSON.parse(raw) as { type?: string; item?: { type?: string; text?: string } }
-    if (event.type === 'item.completed' && event.item?.type === 'agent_message' && typeof event.item.text === 'string') {
-      return <article data-external-transcript style={{ padding: '12px 0' }}><strong>{prefix.trim()}</strong><div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{event.item.text}</div></article>
+    const event = JSON.parse(raw) as { type?: string; method?: string; params?: { item?: { type?: string; text?: string; command?: string; aggregatedOutput?: string } }; item?: { type?: string; text?: string } }
+    const item = event.params?.item ?? event.item
+    if (['agent_message', 'agentMessage'].includes(item?.type ?? '') && typeof item?.text === 'string') {
+      return <article data-external-transcript style={{ padding: '12px 0' }}><strong>{prefix.trim()}</strong><div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{reportText(item.text)}</div></article>
     }
-    return <details data-external-transcript style={{ padding: '8px 0' }}><summary>{prefix}{event.item?.type ?? event.type}</summary>
+    return <details data-external-transcript style={{ padding: '8px 0' }}><summary>{prefix}{item?.type ?? event.method ?? event.type}</summary>
       <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{JSON.stringify(event, null, 2)}</pre></details>
   } catch {
     return <article data-external-transcript style={{ padding: '12px 0' }}><strong>{prefix.trim()}</strong><div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{raw}</div></article>

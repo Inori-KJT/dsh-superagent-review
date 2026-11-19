@@ -6,6 +6,18 @@
 真实基线截取不可得时，如实说明缺失的证据与限制，保持交付未完成，不宣称 UI PR 已就绪。
 执行器截取并验证对比；编排器在投递就绪结果前核查报告的证据。
 
+PR格式：
+
+1）问题背景
+
+2）解决方案
+
+3）改动点
+
+4）测试
+
+5）影响范围
+
 请求匹配规则、任务、这些提示或仓库指令所要求的评审。
 绝不以 agent 账号启用自动合并，避免 agent 合并自己的工作：在 GitHub 上只能用本节点名的合并 CLI 启用，形如 `<merge CLI> pr merge <number> --auto --merge --match-head-commit <sha> --repo $DSH_SUPERAGENT_GITHUB_REPOSITORY`。GitCode 没有兼容的自动合并 API：那里的每个 PR 都由人员合并。
 本节未点名合并 CLI 时，每个 PR 都由人员合并。

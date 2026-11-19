@@ -4,7 +4,7 @@ import { act } from 'react'
 import { builtInBase, builtInParts, defaultPrompts } from '../src/app/prompts.ts'
 import { expect, it } from 'vitest'
 import { zh } from '../src/client/locales.ts'
-import { usePanel, mount, settle, all, tab, click, type, text, field, at } from './fixtures/panel.tsx'
+import { usePanel, mount, settle, all, tab, click, type, text, field, at, find } from './fixtures/panel.tsx'
 import { server, promptVersion } from './fixtures/panel-server.ts'
 
 usePanel()
@@ -28,6 +28,13 @@ it('lists the team sections, then the built-in parts, edits and saves them separ
   await click(zh.save)
   expect(server.prompts.current.config.communication).toBe('Second rule')
   expect(server.requests.some(request => request.path.startsWith('settings/'))).toBe(false)
+})
+
+it('shows the default PR format in the editable delivery prompt', async () => {
+  at({ page: 'settings', query: { group: 'prompts' } })
+  await mount()
+  await click(all('.dt-prompt-nav .dt-nav-item').find(item => item.querySelector('span')?.firstChild?.textContent === '交付要求')!)
+  expect(field<HTMLTextAreaElement>(zh.promptBody).value).toContain('PR格式：\n1）问题背景\n2）解决方案\n3）改动点\n4）测试\n5）影响范围')
 })
 
 it('keeps a conflicting prompt draft, rebases it onto the newer version and saves on retry', async () => {

@@ -75,6 +75,10 @@ it('leaves the UI before-and-after evidence to the delivery requirements, which 
   for (const role of ['orchestrator', 'worker'] as const) expect(composePrompt(config, role)).not.toContain('Before 与 After 视觉证据')
 })
 
+it('uses the requested five-part PR format in the default delivery prompt', () => {
+  expect(defaultPrompts().delivery).toContain('PR格式：\n1）问题背景\n2）解决方案\n3）改动点\n4）测试\n5）影响范围')
+})
+
 it.each(['orchestrator', 'worker'] as const)('ends the %s prompt with the fixed handoff rules and the execution environment, the worker\'s with its Pipeline verification section, and the main Session\'s with its Policy', role => {
   withStore(store => {
     const prompts = promptsOf(store)

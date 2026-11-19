@@ -46,3 +46,19 @@ it('renders agent text, expandable tool diagnostics, plain input and malformed J
     expect(container.textContent).toContain('{broken')
   } finally { await act(async () => root.unmount()); container.remove() }
 })
+
+it('renders App Server completed assistant text and strict reports while retaining tool details', async () => {
+  const container = document.createElement('div'); document.body.append(container)
+  const root = createRoot(container)
+  const show = async (item: object) => { await act(async () => root.render(<ExternalTranscriptRow node={{ data: { text: '[Codex] '+JSON.stringify({method:'item/completed',params:{threadId:'t',turnId:'turn',item}}) } }} />)) }
+  try {
+    await show({type:'agentMessage',phase:'commentary',text:'正在检查回显'})
+    expect(container.textContent).toContain('正在检查回显'); expect(container.querySelector('details')).toBeNull()
+    await show({type:'agentMessage',phase:'final_answer',text:JSON.stringify({state:'ready',summary:'回显已修复'})})
+    expect(container.textContent).toMatchInlineSnapshot(`"[Codex]回显已修复"`);expect(container.textContent).not.toContain('"state"')
+    await show({type:'commandExecution',command:'git status',aggregatedOutput:'clean'})
+    expect(container.querySelector('summary')?.textContent).toContain('commandExecution')
+    expect(container.querySelector('pre')?.textContent).toContain('git status')
+    expect(container.querySelector('pre')?.textContent).toContain('clean')
+  } finally { await act(async () => root.unmount()); container.remove() }
+})

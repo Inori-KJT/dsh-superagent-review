@@ -136,9 +136,10 @@ it.each(['custom','direct'] as const)('applies the %s proxy only to the app-serv
   expect(env.no_proxy).toBe(env.NO_PROXY)
   expect(process.env.HTTPS_PROXY).toBe('http://inherited.invalid:80')
 })
-it('does not acknowledge a turn when the workspace is missing', async () => {
+it('recreates a workspace removed after queue inspection before launching', async () => {
   const request=await fixture(),started=vi.fn()
   request.directory=join(request.directory,'missing')
-  await expect(runCli({...request,started})).rejects.toThrow('Check that the ticket directory exists')
-  expect(started).not.toHaveBeenCalled()
+  const result=await runCli({...request,started})
+  expect(result.report?.summary).toBe('修复完成')
+  expect(started).toHaveBeenCalledOnce()
 })

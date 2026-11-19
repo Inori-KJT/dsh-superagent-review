@@ -2,6 +2,8 @@
  * Unlike that one-shot provider, workers retain native threads across follow-ups and host restarts.
  */
 import { spawn } from 'node:child_process'
+import { mkdir, stat } from 'node:fs/promises'
+import { accessSync, constants } from 'node:fs'
 import { StringDecoder } from 'node:string_decoder'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
@@ -46,9 +48,19 @@ export const runCodexAppServer: CliRunner = async request => {
   let sessionId = request.sessionId
   if (request.signal.aborted) throw new CliProcessError('Codex was stopped before launch', sessionId, true)
   const bridge = fileURLToPath(new URL('./agent-bridge.js', import.meta.url))
+  // The ticket can be cleaned between queue inspection and process launch; recreate it here.
+  try {
+    await mkdir(request.directory, { recursive: true })
+    const directory = await stat(request.directory)
+    if (!directory.isDirectory()) throw new Error('ticket path is not a directory')
+  } catch (error) {
+    throw new CliProcessError(`Codex ticket directory is unavailable: ${request.directory} (${error instanceof Error ? error.message : String(error)})`, sessionId)
+  }
   const args = codexAppServerArguments(request, bridge)
   const binary = process.env.DSH_CODEX_BIN?.trim() || 'codex'
-  const child = spawn(binary, args, { cwd: request.directory, env: { ...cliEnvironment(request.proxy), ...request.bridgeEnvironment },
+  const env = { ...cliEnvironment(request.proxy), ...request.bridgeEnvironment }
+  const executable = binary.includes('/') ? binary : (env.PATH ?? '').split(':').map(entry => `${entry}/${binary}`).find(candidate => { try { accessSync(candidate, constants.X_OK); return true } catch { return false } }) ?? binary
+  const child = spawn(executable, args, { cwd: request.directory, env,
     detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] })
   const closed = new Promise<void>(resolve => child.once('close', () => resolve()))
   let nextId = 0, buffer = '', stderr = '', failure: Error | undefined, turnId: string | undefined

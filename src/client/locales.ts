@@ -469,6 +469,7 @@ const TEXT = {
   executionDirectoryDefault: ['留空时用 {root}', 'Empty uses {root}'],
   executionDirectoryEmpty: ['留空：默认目录', 'Empty: the default directory'],
   openThread: ['打开 {source} 原文', 'Open on {source}'],
+  promptFullscreen: ['全屏查看', 'View full screen'],
   executionDirectoryHint: ['每个工单在这里有自己的目录，以工单短名命名；执行器 Session 在其中工作。这只按目录分开工单，不是安全边界。', 'Each Ticket gets its own directory here, named by its short name, where its Executor Session works. This separates Tickets by directory only; it is not a security boundary.'],
   prepareCommand: ['准备命令', 'Prepare command'],
   prepareCommandHint: ['新工单的目录建好前，在根目录下用 sh 运行一次，执行环境的变量是它的环境变量，例如用 git worktree 把仓库检出到 $DSH_SUPERAGENT_DIR。留空就是空目录。失败时工单显示失败，并附上命令的输出。', 'Runs once with sh in the root before a new Ticket\'s directory exists, with the execution environment\'s variables as its environment, for example to check a repository out to $DSH_SUPERAGENT_DIR with git worktree. Leave it empty for an empty directory. A failure fails the Ticket with the command\'s output.'],

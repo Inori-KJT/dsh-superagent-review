@@ -8,7 +8,7 @@ import { changedSections, isPart, isSkill, lineDiff, partKey, partText, partWith
 import { useAction, usePanel } from './provider.tsx'
 import { errorText, valueLabel, when, type T } from './text.ts'
 import { Hint, LoadState } from './widgets.tsx'
-import { Button, Icon, Input, SegmentedControl } from './controls.tsx'
+import { Button, Icon, Input, Modal, SegmentedControl } from './controls.tsx'
 
 type Tab = 'edit' | 'full' | 'history'
 type Origin = { revision: number } | 'defaults' | { reset: string }
@@ -185,6 +185,7 @@ function FullPrompt({ config, view, dirty, revision, onEdit }: {
   const [compare, setCompare] = useState<'saved' | 'default'>(dirty ? 'saved' : 'default')
   // Keep the preview paired with the config it was composed from so diffs stay consistent until the next preview arrives.
   const [preview, setPreview] = useState<{ config: PromptConfig; value: Preview }>()
+  const [fullscreen, setFullscreen] = useState<{ title: string; text: string }>()
   const [error, setError] = useState<Error>()
   useEffect(() => {
     let active = true
@@ -237,6 +238,8 @@ function FullPrompt({ config, view, dirty, revision, onEdit }: {
           {edited && <span className="dt-changed-tag">{t('promptChanged')}</span>}
           {(kind === 'team' || entry) && <button type="button" className="dt-textlink"
             onClick={() => onEdit(entry ? `part/${entry.key}` : part.name)}>{t('promptEditSource')}</button>}
+          <button type="button" className="dt-textlink" onClick={() => setFullscreen({
+            title: sectionLabel(t, view, entry ? `part/${entry.key}` : part.name), text: part.text })}>{t('promptFullscreen')}</button>
         </div>
         {/* When comparing against saved, show only changes from this draft and fold the parts it leaves as they were. */}
         {base !== undefined && base !== part.text ? <Diff lines={lineDiff(base, part.text)} />
@@ -244,6 +247,10 @@ function FullPrompt({ config, view, dirty, revision, onEdit }: {
           : <pre className="dt-pre">{part.text}</pre>}
       </section>
     })}
+    <Modal open={fullscreen !== undefined} onClose={() => setFullscreen(undefined)} title={fullscreen?.title ?? ''}
+      closeLabel={t('close')} className="dt-prompt-fullscreen">
+      {fullscreen && <pre className="dt-pre dt-prompt-fullscreen-pre">{fullscreen.text}</pre>}
+    </Modal>
   </>
 }
 function Diff({ lines }: { lines: DiffLine[] }) {

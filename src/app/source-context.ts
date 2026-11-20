@@ -38,6 +38,7 @@ export function sourceContextOf(deps: SourceContextDeps, kind: { kind: string; h
   return {
     get deployment() { return deps.deployment },
     commands: deps.commands,
+    commandsFor: repository => deps.commands.forRepository(repository),
     ready: deps.ready,
     configured: () => deps.configured(),
     get problem() { return [deps.feishuProblem, deps.setupProblem].find(problem => problem?.place === kind.kind) },

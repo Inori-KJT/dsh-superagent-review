@@ -24,6 +24,8 @@ const NotificationSchema = z.looseObject({
 })
 
 const GithubConfigObject = GithubAccountsSchema.extend({ pollSeconds: z.number().int().min(60).max(3600).default(60),
+  repositories: z.preprocess(value => typeof value === 'string' ? value.split(/[\n,\s]+/).map(item => item.trim()).filter(Boolean) : value,
+    z.array(z.string().trim().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/, 'owner/name')).max(100).optional()),
   failuresBeforeError: z.number().int().min(1).max(20).default(3),
   observeIssues: z.boolean().default(false), observePulls: z.boolean().default(false), observeComments: z.boolean().default(false),
   observeCi: z.boolean().default(false) }).strict()
@@ -49,6 +51,8 @@ export const githubKind: SourceKind<GithubConfig> = {
       hint: { zh: 'GitCode 使用 scripts/gitcode-gh 和本机凭据文件；没有通知接口时改为轮询仓库中的 @ 提及。', en: 'GitCode uses scripts/gitcode-gh with a local credential file; repository polling replaces its missing notifications API.' } },
     { key: 'repository', type: 'text', pattern: '[A-Za-z0-9_.\\-]+/[A-Za-z0-9_.\\-]+', label: { zh: '监听的仓库', en: 'Repository' },
       hint: { zh: '写作 owner/name。这个来源接收这个仓库的通知和讨论；保存时检查智能体账号能否推送到它，然后重启 dsh-superagent。', en: 'Written owner/name. This Source receives the repository\'s notifications and discussion; saving checks that the agent account can push to it, then restarts dsh-superagent.' } },
+    { key: 'repositories', type: 'text', label: { zh: '额外监听仓库', en: 'Additional repositories' },
+      hint: { zh: '可用逗号、空格或换行分隔多个 owner/name。它们共用上面的平台账号和 CLI。', en: 'Separate multiple owner/name values with commas, spaces or new lines. They share this Source account and CLI.' } },
     { key: 'cli', type: 'text', label: { zh: '智能体的平台 CLI', en: 'Agent platform CLI' },
       hint: { zh: 'GitHub 用 gh 包装脚本；GitCode 用本仓库 scripts/gitcode-gh。智能体以它登录的账号行事，执行器统一以 gh 调用它。', en: 'Use a gh wrapper for GitHub or scripts/gitcode-gh for GitCode. The agent acts as its account and Executors invoke it as gh.' } },
     { key: 'pollSeconds', type: 'number', advanced: true, min: 60, max: 3600, label: { zh: '轮询间隔 / 秒', en: 'Polling interval / seconds' }, hint: { zh: 'GitHub 要求更长间隔时以 GitHub 为准。', en: 'A longer interval requested by GitHub wins.' } },
@@ -191,6 +195,13 @@ const STREAMS = [
 async function pollRepository(ctx: SourceContext, round: Round): Promise<void> {
   const config = ctx.config<GithubConfig>(SOURCE)
   if (!config) return
+  const repositories = config.repositories?.length ? config.repositories : [ctx.deployment.repository]
+  for (const repository of repositories) {
+    const commands = config.repositories?.length ? ctx.commandsFor?.(repository) ?? ctx.commands : ctx.commands
+    await pollRepositoryOne({ ...ctx, commands }, round, config)
+  }
+}
+async function pollRepositoryOne(ctx: SourceContext, round: Round, config: GithubConfig): Promise<void> {
   const platform = ctx.deployment.github.platform ?? 'github'
   for (const stream of STREAMS) {
     if (stopped(ctx, round)) return

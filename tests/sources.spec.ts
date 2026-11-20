@@ -355,6 +355,13 @@ describe('github source', () => {
       expect(githubAddress(url, 'acme/widgets')).toBeUndefined()
     }
   })
+  it('uses GitLab-compatible merge request refs for GitCode worker checkouts', () => {
+    const config = githubKind.schema.parse({ platform: 'gitcode', repository: 'acme/widgets', cli: '/bin/false' })
+    const deployment = testDeployment({ repository: 'acme/widgets', github: { ...testDeployment().github, platform: 'gitcode' } })
+    const trigger = { threads: [{ source: 'github', id: '128' }], meta: { number: 128, isPr: true } }
+    const values = githubKind.environment!.values({ deployment, config, trigger: trigger as never })
+    expect(values.DSH_SUPERAGENT_GITHUB_PR_HEAD).toBe('refs/merge-requests/128/head')
+  })
   it('matches a branch to a ticket by its short name as the last path segment', () => {
     expect(ticketBranch({ execution: execution('fix-title-1a2b3c') }, 'agent/fix-title-1a2b3c')).toBe(true)
     expect(ticketBranch({ execution: execution('fix-title-1a2b3c') }, 'fix-title-1a2b3c')).toBe(true)

@@ -54,6 +54,8 @@ export interface PipelinePort {
 export interface SourceContext {
   readonly deployment: Deployment
   readonly commands: Commands
+  /** Returns the shared CLI scoped to one repository configured by this Source. */
+  readonly commandsFor?: (repository: string) => Commands
   readonly ready: Promise<void>
   /** True once setup resolved the repository and accounts; Sources poll only then. */
   configured(): boolean

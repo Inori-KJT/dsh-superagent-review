@@ -10,7 +10,7 @@ Use this guide to install, configure and operate dsh-superagent. It covers accou
 
 Plugin configuration holds the state directory and machine limits. Use the panel for everything else: Sources for the repository and accounts, Policy for allowed lists, and Execution for worker directories and commands. For GitCode instead of GitHub, follow `docs/009-gitcode.md`, including its credential command and platform-specific limitations.
 
-The main Session uses a Superagent-owned `<stateDir>/main` workspace. Superagent creates this directory before opening the Session. The state directory's root remains reserved for the database, locks and worker runtime files.
+The main Session uses a Superagent-owned `<stateDir>/superagent` workspace. Superagent creates this directory before opening the Session. The state directory's root remains reserved for the database, locks and worker runtime files.
 
 ### Permissions and isolation
 

@@ -53,7 +53,7 @@ import { ImagesClient } from './tools/images.ts'
 import { PluginUpdater, updateLocations } from './updates.ts'
 
 /** Dedicated workspace used by the main Session, kept below Superagent's state directory. */
-export const mainSessionDirectory = (stateDir: string): string => join(stateDir, 'main')
+export const mainSessionDirectory = (stateDir: string): string => join(stateDir, 'superagent')
 
 // Source plugins interact with dsh-superagent exclusively through the `SourceHost` service interface.
 declare module '@deepseek-ai/cordis' { interface Context { orchestrator: SourceHost } }

@@ -145,7 +145,15 @@ def aggregate_comments(path, token):
     pulls = [item for page in all_pages(pulls_path, token) for item in page]
     for pull in pulls:
         number = pull['number']
-        pull_comments = [item for page in all_pages(f'repos/{repository}/pulls/{number}/comments{query}', token) for item in page]
+        try:
+            pull_comments = [item for page in all_pages(f'repos/{repository}/pulls/{number}/comments{query}', token) for item in page]
+        except Failure as error:
+            # GitCode can return a stale pull from the repository-wide list while
+            # its merge request has already been removed. One stale MR must not
+            # make the whole comments poll fail for every repository.
+            if error.code == 404:
+                continue
+            raise
         for comment in pull_comments:
             comment['issue_url'] = f'{API_BASE}/repos/{repository}/pulls/{number}'
             if not comment.get('html_url'):

@@ -46,11 +46,17 @@ beforeEach(async () => {
         return
       }
       return send([{ number: 64, iid: 64, state: 'merged', merged_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-02T00:00:00Z',
-        html_url: 'https://gitcode.com/acme/widgets/merge_requests/64', head: { ref: 'agent/fix', sha: 'abc' }, base: { ref: 'main' }, user: { login: 'agent-bot' } }])
+        html_url: 'https://gitcode.com/acme/widgets/merge_requests/64', head: { ref: 'agent/fix', sha: 'abc' }, base: { ref: 'main' }, user: { login: 'agent-bot' } },
+      { number: 65, iid: 65, state: 'closed', updated_at: '2026-11-03T00:00:00Z',
+        html_url: 'https://gitcode.com/acme/widgets/merge_requests/65', head: { ref: 'agent/removed', sha: 'def' }, base: { ref: 'main' }, user: { login: 'agent-bot' } }])
     }
     if (path === 'repos/acme/widgets/pulls/64') return send({ number: 64, state: 'open', html_url: 'https://gitcode.com/acme/widgets/merge_requests/64',
       head: { ref: 'agent/fix', sha: 'abc' }, base: { ref: 'main' }, user: { login: 'agent-bot' } })
     if (path === 'repos/acme/widgets/pulls/64/comments') return send([{ id: '9', body: '@agent-bot fix', user: { login: 'alice' }, updated_at: '2026-11-02T00:00:00Z' }])
+    if (path === 'repos/acme/widgets/pulls/65/comments') {
+      res.statusCode = 404
+      return send({ error_message: 'merge request not found' })
+    }
     if (path === 'repos/acme/widgets/issues/comments') return send([])
     if (path === 'repos/acme/widgets/contents/README.md') return send({ encoding: 'base64', content: Buffer.from('# Widgets\n').toString('base64') })
     res.statusCode = 404
@@ -99,7 +105,7 @@ describe('GitCode gh compatibility', () => {
 
   it('combines Issues and PRs for notification-free polling and adds PR comment addresses', async () => {
     const issues = JSON.parse(await run(['api', 'repos/acme/widgets/issues?state=all&sort=updated&direction=asc&per_page=100'])) as Record<string, unknown>[]
-    expect(issues).toHaveLength(2)
+    expect(issues).toHaveLength(3)
     expect(issues[1]).toMatchObject({ number: 64, merged: true, pull_request: {} })
     const comments = JSON.parse(await run(['api', 'repos/acme/widgets/issues/comments?sort=updated&direction=asc&per_page=100'])) as Record<string, unknown>[]
     expect(comments).toHaveLength(1)
@@ -114,9 +120,10 @@ describe('GitCode gh compatibility', () => {
     expect(posted).toContain('head=agent%2Ffix')
     expect(JSON.parse(await run(['pr', 'view', '64', '--repo', 'acme/widgets', '--json', 'number,baseRefName,headRefName,url'])))
       .toEqual({ number: 64, baseRefName: 'main', headRefName: 'agent/fix', url: 'https://gitcode.com/acme/widgets/merge_requests/64' })
-    expect(JSON.parse(await run(['pr', 'list', '--repo', 'acme/widgets']))).toEqual([
+    expect(JSON.parse(await run(['pr', 'list', '--repo', 'acme/widgets']))).toEqual(expect.arrayContaining([
       expect.objectContaining({ number: 64, state: 'merged' }),
-    ])
+      expect.objectContaining({ number: 65, state: 'closed' }),
+    ]))
   })
 
   it('provides the configured account to git without making the credential file broadly readable', async () => {

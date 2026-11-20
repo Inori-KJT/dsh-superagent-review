@@ -16,7 +16,7 @@ export interface UserFailure { code: UserErrorCode; values: Record<string, strin
 export class ApiError extends Error {
   constructor(message: string, readonly status: number,
     readonly details: { issues?: { path: string; message: string }[]; setup?: SetupProblem; user?: UserFailure
-    update?: { code: string; tgzPath?: string }; unreachable?: boolean } = {}) {
+    update?: { code: string; tgzPath?: string; diagnostic?: string }; unreachable?: boolean } = {}) {
     super(message)
   }
   get issues() { return this.details.issues ?? [] }
@@ -44,7 +44,7 @@ async function api<T>(messages: ApiMessages, path: string, method: string, body?
   try { value = text ? JSON.parse(text) : {} } catch { value = undefined }
   if (!response.ok) {
     const failure = (value ?? {}) as { error?: unknown; issues?: unknown; setup?: SetupProblem; code?: unknown
-      values?: Record<string, string>; update?: { code: string; tgzPath?: string } }
+      values?: Record<string, string>; update?: { code: string; tgzPath?: string; diagnostic?: string } }
     const issues = Array.isArray(failure.issues) ? failure.issues as { path: string; message: string }[] : []
     const user = isUserError(failure.code) ? { code: failure.code, values: failure.values ?? {} } : undefined
     // dsh-superagent always responds with a body; an empty 404 comes from the DSH web server when dsh-superagent routes are unmounted during startup or restart.

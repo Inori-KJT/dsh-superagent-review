@@ -52,6 +52,9 @@ import { PipelineClient } from './tools/pipeline.ts'
 import { ImagesClient } from './tools/images.ts'
 import { PluginUpdater, updateLocations } from './updates.ts'
 
+/** Workspace used by the main Session, matching the web host's default Session directory. */
+export const mainSessionDirectory = (stateDir: string): string => process.env.DSH_WORKDIR?.trim() || process.cwd() || stateDir
+
 // Source plugins interact with dsh-superagent exclusively through the `SourceHost` service interface.
 declare module '@deepseek-ai/cordis' { interface Context { orchestrator: SourceHost } }
 const now = (): string => new Date().toISOString()
@@ -229,7 +232,9 @@ export class Runtime extends Service implements SourceHost {
     }
     this.sessions.install()
     await this.executor.install()
-    await this.sessions.ensure(this.masterId, this.machine.stateDir, 'dsh-superagent orchestrator', 'orchestrator')
+    // The state directory stores the database and locks. The main Session should work in the
+    // web process' configured workspace so its shell starts where a new web Session starts.
+    await this.sessions.ensure(this.masterId, mainSessionDirectory(this.machine.stateDir), 'dsh-superagent orchestrator', 'orchestrator')
     for (const id of this.settings.syncable()) await this.settings.sync(id).catch(() => { /* sync() records its failure in health. */ })
     // If stop() was called while awaiting setup, session creation, or policy sync, do not start background loops.
     if (this.closing()) return

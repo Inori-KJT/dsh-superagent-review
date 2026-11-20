@@ -52,11 +52,19 @@ function itemSummary(item: Record<string, unknown>, event: { method?: string }):
   return `${type}${command ? ` · ${command}` : ''}${status}`
 }
 
+function backendOf(text: string): { backend: string; body: string } {
+  const match = text.match(/^\[(Codex|Claude Code)\] /)
+  return match ? { backend: match[1]!, body: text.slice(match[0].length) } : { backend: '', body: text }
+}
+
+function TranscriptHeader({ backend, label }: { backend: string; label?: string }) {
+  if (!backend && !label) return null
+  return <span className="dt-external-transcript-header">{backend && <strong>{backend}</strong>}{label && <span>{label}</span>}</span>
+}
+
 /** Display readable assistant output; reasoning and protocol details stay collapsed. */
 export function ExternalTranscriptRow({ node }: { node: { data: Transcript } }) {
-  const text = node.data.text
-  const prefix = text.match(/^\[(Codex|Claude Code)\] /)?.[0] ?? ''
-  const raw = text.slice(prefix.length)
+  const { backend, body: raw } = backendOf(node.data.text)
   try {
     const event = JSON.parse(raw) as { type?: string; method?: string; params?: { item?: Record<string, unknown> }; item?: Record<string, unknown> }
     const item = eventItem(event)
@@ -64,17 +72,18 @@ export function ExternalTranscriptRow({ node }: { node: { data: Transcript } }) 
     const phase = typeof item.phase === 'string' ? item.phase : ''
     if (['agent_message', 'agentMessage'].includes(type) && typeof item.text === 'string') {
       const reasoning = phase === 'reasoning' || phase === 'commentary' && !item.text.trim()
-      if (reasoning) return <details data-external-transcript className="dt-external-reasoning" style={{ padding: '6px 0' }}><summary>{prefix}思考过程（已折叠）</summary><div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.text}</div></details>
-      return <article data-external-transcript style={{ padding: '12px 0' }}><strong>{prefix.trim()}</strong><div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{reportText(item.text)}</div></article>
+      if (reasoning) return <details data-external-transcript className="dt-external-transcript dt-external-reasoning"><summary><TranscriptHeader backend={backend} label="思考过程（已折叠）" /></summary><div>{item.text}</div></details>
+      return <article data-external-transcript className="dt-external-transcript"><TranscriptHeader backend={backend} label="助手" /><div>{reportText(item.text)}</div></article>
     }
-    return <details data-external-transcript style={{ padding: '8px 0' }}><summary>{prefix}{itemSummary(item, event)}</summary><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{JSON.stringify(event, null, 2)}</pre></details>
+    return <details data-external-transcript className="dt-external-transcript"><summary><TranscriptHeader backend={backend} label={itemSummary(item, event)} /></summary><pre>{JSON.stringify(event, null, 2)}</pre></details>
   } catch {
     const plain = raw.trim()
     const reasoning = /^(reasoning|analysis)(\s|$)/i.test(plain)
     const protocol = plain.match(/^(mcpToolCall|commandExecution|item\.completed)(?:\s*[·:]\s*(.*))?$/i)
-    if (reasoning) return <details data-external-transcript className="dt-external-reasoning" style={{ padding: '6px 0' }}><summary>{prefix}思考过程（已折叠）</summary><div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{plain}</div></details>
-    if (protocol) return <details data-external-transcript style={{ padding: '8px 0' }}><summary>{prefix}{protocol[1]}{protocol[2] ? ` · ${protocol[2]}` : ''}</summary><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{plain}</pre></details>
-    return <article data-external-transcript style={{ padding: '12px 0' }}><strong>{prefix.trim()}</strong><div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{raw}</div></article>
+    if (reasoning) return <details data-external-transcript className="dt-external-transcript dt-external-reasoning"><summary><TranscriptHeader backend={backend} label="思考过程（已折叠）" /></summary><div>{plain}</div></details>
+    if (protocol) return <details data-external-transcript className="dt-external-transcript"><summary><TranscriptHeader backend={backend} label={`${protocol[1]}${protocol[2] ? ` · ${protocol[2]}` : ''}`} /></summary><pre>{plain}</pre></details>
+    const input = plain.match(/^输入\n\n([\s\S]*)$/)
+    return <article data-external-transcript className="dt-external-transcript"><TranscriptHeader backend={backend} label={input ? '输入' : '消息'} /><div>{input?.[1] ?? raw}</div></article>
   }
 }
 

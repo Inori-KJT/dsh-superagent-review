@@ -46,7 +46,7 @@ it('executes a new ticket in Claude Code and resumes its native conversation for
   const fallback = vi.fn(async () => ({ kind: 'enter' as const, messages: [] }))
   expect(await agentEvents(host.ctx, echo as unknown as Agent).waterfall('agent/pre-step', { turn: 1, step: 1, messages: [], signal: new AbortController().signal }, fallback)).toEqual({ kind: 'reject' })
   expect(fallback).not.toHaveBeenCalled()
-  expect(host.ctx.sessionController.rename).toHaveBeenCalledWith({ sessionId: `worker-${ticket.id}`, title: `[Claude Code] ${ticket.title}` })
+  expect(host.ctx.sessionController.rename).toHaveBeenCalledWith({ sessionId: `worker-${ticket.id}`, title: `Claude Code · ${ticket.title}` })
   expect(requests).toHaveLength(1)
   expect(requests[0]).toMatchObject({ agent: 'claude-code', model: 'external-test-model', directory: ticket.execution!.directory, proxy: { mode: 'custom', url: 'http://proxy.example.com:8080', noProxy: '.internal' } })
   expect(requests[0]!.sessionId).toBeUndefined(); expect(requests[0]!.prompt).toContain('dsh_superagent MCP server')
@@ -71,6 +71,7 @@ it('runs orchestrator_report through the authenticated MCP bridge and deduplicat
     return { sessionId: 'codex-native-1', report }
   })
   const { ticket } = await host.acceptedTicket(feishu('1', '@bot 修一下回归'))
+  expect(host.ctx.sessionController.rename).toHaveBeenCalledWith({ sessionId: `worker-${ticket.id}`, title: `Codex · ${ticket.title}` })
   expect(bridgeResult).toEqual({ content: [{ type: 'text', text: expect.any(String) }] })
   const stored = host.runtime.store.tickets.get(ticket.id)!
   expect(stored.ended).toMatchObject({ outcome: 'completed', by: 'executor' })

@@ -55,7 +55,7 @@ it('renders App Server completed assistant text and strict reports while retaini
     await show({type:'agentMessage',phase:'commentary',text:'正在检查回显'})
     expect(container.textContent).toContain('正在检查回显'); expect(container.querySelector('details')).toBeNull()
     await show({type:'agentMessage',phase:'final_answer',text:JSON.stringify({state:'ready',summary:'回显已修复'})})
-    expect(container.textContent).toMatchInlineSnapshot(`"[Codex]回显已修复"`);expect(container.textContent).not.toContain('"state"')
+    expect(container.textContent).toMatchInlineSnapshot(`"Codex助手回显已修复"`);expect(container.textContent).not.toContain('"state"')
     await show({type:'commandExecution',command:'git status',aggregatedOutput:'clean'})
     expect(container.querySelector('summary')?.textContent).toContain('commandExecution')
     expect(container.querySelector('pre')?.textContent).toContain('git status')

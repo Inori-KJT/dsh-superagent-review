@@ -144,7 +144,9 @@ export function UpdateSection() {
       }
     } catch (error) {
       const tgzPath = error instanceof ApiError ? error.details.update?.tgzPath : undefined
-      setResult({ kind: 'failed', message: failureText(error),
+      const detail = error instanceof ApiError ? error.details.update?.diagnostic : undefined
+      const message = failureText(error)
+      setResult({ kind: 'failed', message: detail && !message.includes(detail) ? `${message}: ${detail}` : message,
         ...tgzPath ? { command: `dsh plugin --profile web add "${tgzPath}"` } : {} })
     } finally { setApplying(false) }
   }

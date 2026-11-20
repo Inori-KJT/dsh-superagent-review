@@ -149,12 +149,14 @@ it('routes update operations and preserves structured release failures for the p
     clearToken: () => view,
     test: () => ({ ok: true, repo: view.settings.repo, fullName: view.settings.repo }),
     check: () => { throw new UpdateError(403, 'bad-token') },
-    apply: () => { throw new UpdateError(501, 'install-unavailable', 'No plugin manager', '/tmp/dsh-superagent.tgz') },
+    apply: () => { throw new UpdateError(500, 'install-failed', 'Host installation failed (failed): pnpm rejected it',
+      '/tmp/dsh-superagent.tgz', 'pnpm rejected it') },
   } })
   expect(await call('GET', 'update')).toMatchObject({ status: 200, body: view })
   expect((await call('PUT', 'update/settings', { checkIntervalHours: 6 })).body).toMatchObject({ settings: { checkIntervalHours: 6 } })
   expect(await call('POST', 'update/test', {})).toMatchObject({ status: 200, body: { ok: true } })
   expect(await call('GET', 'update/check')).toEqual({ status: 403, body: { error: 'bad-token', update: { code: 'bad-token' } } })
-  expect(await call('POST', 'update/apply', { tag: 'v0.2.0' })).toEqual({ status: 501,
-    body: { error: 'No plugin manager', update: { code: 'install-unavailable', tgzPath: '/tmp/dsh-superagent.tgz' } } })
+  expect(await call('POST', 'update/apply', { tag: 'v0.2.0' })).toEqual({ status: 500,
+    body: { error: 'Host installation failed (failed): pnpm rejected it',
+      update: { code: 'install-failed', tgzPath: '/tmp/dsh-superagent.tgz', diagnostic: 'pnpm rejected it' } } })
 })

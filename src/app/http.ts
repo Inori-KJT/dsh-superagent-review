@@ -97,7 +97,8 @@ function failure(error: unknown): [number, Record<string, unknown>] {
     return [400, { error: `Invalid settings: ${issues.map(issue => issue.path).join(', ')}`, issues }]
   }
   if (error instanceof UpdateError) return [error.status, { error: error.message, update: { code: error.code,
-    ...error.tgzPath ? { tgzPath: error.tgzPath } : {} } }]
+    ...error.tgzPath ? { tgzPath: error.tgzPath } : {},
+    ...error.diagnostic ? { diagnostic: error.diagnostic } : {} } }]
   if (error instanceof SetupError) return [400, { error: error.message, setup: error.problem }]
   if (error instanceof RouteError) return [error.status, { error: error.message }]
   if (error instanceof UserError) return [error.missing ? 404 : 400, { error: error.message, code: error.code, values: error.values }]

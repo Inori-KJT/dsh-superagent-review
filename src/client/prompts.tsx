@@ -1,5 +1,5 @@
 /** Prompts settings group: section/skill editor, full composed prompt preview with diffing, and revision history. */
-import { Fragment, useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { ApiResponse } from '../app/api.ts'
 import type { PromptConfig, PromptsView } from './api.ts'
 import { SaveBar, useDraft, type DraftWords } from './draft.tsx'
@@ -133,9 +133,30 @@ function TeamEditor({ config, view, selected, onSelect, onEdit }: {
         </Button>}
     </span></div>
     <Hint>{t(isSkill(selected) ? 'promptReadBy.skill' : 'promptReadBy.both')}</Hint>
-    <textarea className="dt-textarea dt-mono dt-editor" spellCheck={false} aria-label={t('promptBody')} value={text}
-      onChange={event => onEdit(withSection(config, selected, event.target.value))} />
+    <PromptTextarea label={t('promptBody')} value={text} onChange={value => onEdit(withSection(config, selected, value))} />
   </div>
+}
+
+function PromptTextarea({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  const textarea = useRef<HTMLTextAreaElement>(null)
+  useLayoutEffect(() => {
+    const element = textarea.current
+    if (!element) return
+    element.style.height = 'auto'
+    element.style.height = `${element.scrollHeight}px`
+  }, [value])
+  useEffect(() => {
+    const resize = () => {
+      const element = textarea.current
+      if (!element) return
+      element.style.height = 'auto'
+      element.style.height = `${element.scrollHeight}px`
+    }
+    window.addEventListener('resize', resize)
+    return () => window.removeEventListener('resize', resize)
+  }, [])
+  return <textarea ref={textarea} className="dt-textarea dt-mono dt-editor" spellCheck={false} aria-label={label} value={value}
+    onChange={event => onChange(event.target.value)} />
 }
 /**
  * A built-in part: its text, the team's override or the built-in one, with a reset; a template says which placeholders it
@@ -169,8 +190,7 @@ function BuiltInEditor({ config, view, part, onEdit }: {
         <Button variant="outline" size="sm" onClick={reset}>{t('promptTakeDefault')}</Button>
       </span>
     </section>}
-    <textarea className="dt-textarea dt-mono dt-editor" spellCheck={false} aria-label={t('promptBody')} value={partText(config, part)}
-      onChange={event => onEdit(withOverride(config, part, event.target.value))} />
+    <PromptTextarea label={t('promptBody')} value={partText(config, part)} onChange={value => onEdit(withOverride(config, part, value))} />
   </div>
 }
 

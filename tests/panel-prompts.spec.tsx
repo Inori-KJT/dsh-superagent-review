@@ -37,6 +37,27 @@ it('shows the default PR format in the editable delivery prompt', async () => {
   expect(field<HTMLTextAreaElement>(zh.promptBody).value).toContain('PR格式：\n1）问题背景\n2）解决方案\n3）改动点\n4）测试\n5）影响范围')
 })
 
+it('resizes prompt editors to fit their content and recalculates on viewport resize', async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'scrollHeight')
+  Object.defineProperty(HTMLTextAreaElement.prototype, 'scrollHeight', { configurable: true, get() {
+    return this.value.length + 100
+  } })
+  try {
+    at({ page: 'settings', query: { group: 'prompts' } })
+    await mount()
+    const textarea = field<HTMLTextAreaElement>(zh.promptBody)
+    const expectedHeight = () => `${textarea.value.length + 100}px`
+    expect(textarea.style.height).toBe(expectedHeight())
+    await type(textarea, 'short')
+    expect(textarea.style.height).toBe(expectedHeight())
+    await act(async () => { window.dispatchEvent(new Event('resize')) })
+    expect(textarea.style.height).toBe(expectedHeight())
+  } finally {
+    if (descriptor) Object.defineProperty(HTMLTextAreaElement.prototype, 'scrollHeight', descriptor)
+    else delete (HTMLTextAreaElement.prototype as unknown as { scrollHeight?: number }).scrollHeight
+  }
+})
+
 it('keeps a conflicting prompt draft, rebases it onto the newer version and saves on retry', async () => {
   at({ page: 'settings', query: { group: 'prompts' } })
   await mount()

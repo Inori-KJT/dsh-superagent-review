@@ -57,17 +57,8 @@ async function api(method: string, path: string): Promise<{ status: number; body
 }
 let agents: Map<string, { id: string; status: string; inbox: { nextTurn: UserMessage[]; nextStep: UserMessage[] }; cancel: ReturnType<typeof vi.fn>; inject: ReturnType<typeof vi.fn> }>
 
-it('uses the web host workspace for the main Session instead of the state directory', () => {
-  const previous = process.env.DSH_WORKDIR
-  try {
-    process.env.DSH_WORKDIR = '/srv/tokens-test'
-    expect(mainSessionDirectory('/srv/state/superagent')).toBe('/srv/tokens-test')
-    delete process.env.DSH_WORKDIR
-    expect(mainSessionDirectory('/srv/state/superagent')).toBe(process.cwd())
-  } finally {
-    if (previous === undefined) delete process.env.DSH_WORKDIR
-    else process.env.DSH_WORKDIR = previous
-  }
+it('uses a dedicated Superagent workspace for the main Session', () => {
+  expect(mainSessionDirectory('/srv/state/superagent')).toBe('/srv/state/superagent/main')
 })
 const runTool = async (sessionId: string, name: string, args: unknown) => {
   const tool = tools.get(sessionId)?.get(name)

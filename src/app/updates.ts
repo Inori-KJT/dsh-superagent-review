@@ -42,7 +42,8 @@ type Installer = (file: string) => Promise<InstallResult>
 
 /** A release failure with a stable machine-readable code for the localized panel. */
 export class UpdateError extends Error {
-  constructor(readonly status: number, readonly code: string, message = code, readonly tgzPath?: string) { super(message) }
+  constructor(readonly status: number, readonly code: string, message = code, readonly tgzPath?: string,
+    readonly diagnostic?: string) { super(message) }
 }
 
 export interface PluginUpdateOptions {
@@ -377,7 +378,7 @@ export class PluginUpdater {
       const application = result.application ?? 'unknown'
       if (application !== 'applied' && application !== 'restart-required') {
         const diagnostic = result.error?.diagnostic ?? result.packageResult?.output
-        throw new UpdateError(500, 'install-failed', `Host installation failed (${application})${diagnostic ? `: ${diagnostic}` : ''}`)
+        throw new UpdateError(500, 'install-failed', `Host installation failed (${application})${diagnostic ? `: ${diagnostic}` : ''}`, file, diagnostic)
       }
       if (windowsBackup) {
         const installed = record(JSON.parse(await readFile(join(this.options.profileDirectory, 'node_modules', PACKAGE_NAME, 'package.json'), 'utf8')))

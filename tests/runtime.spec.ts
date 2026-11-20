@@ -58,7 +58,7 @@ async function api(method: string, path: string): Promise<{ status: number; body
 let agents: Map<string, { id: string; status: string; inbox: { nextTurn: UserMessage[]; nextStep: UserMessage[] }; cancel: ReturnType<typeof vi.fn>; inject: ReturnType<typeof vi.fn> }>
 
 it('uses a dedicated Superagent workspace for the main Session', () => {
-  expect(mainSessionDirectory('/srv/state/superagent')).toBe('/srv/state/superagent/main')
+  expect(mainSessionDirectory('/srv/state/superagent')).toBe('/srv/state/superagent/superagent')
 })
 const runTool = async (sessionId: string, name: string, args: unknown) => {
   const tool = tools.get(sessionId)?.get(name)

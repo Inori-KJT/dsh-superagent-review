@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
 import { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
-import { Runtime } from '../src/app/runtime.ts'
+import { mainSessionDirectory, Runtime } from '../src/app/runtime.ts'
 import { jobRegistry } from './fixtures/host.ts'
 import { evalsHealth } from '../src/app/views/overview.ts'
 import { mandateInstructions } from '../src/executor/dsh.ts'
@@ -56,6 +56,19 @@ async function api(method: string, path: string): Promise<{ status: number; body
   return { status, body: JSON.parse(text) }
 }
 let agents: Map<string, { id: string; status: string; inbox: { nextTurn: UserMessage[]; nextStep: UserMessage[] }; cancel: ReturnType<typeof vi.fn>; inject: ReturnType<typeof vi.fn> }>
+
+it('uses the web host workspace for the main Session instead of the state directory', () => {
+  const previous = process.env.DSH_WORKDIR
+  try {
+    process.env.DSH_WORKDIR = '/srv/tokens-test'
+    expect(mainSessionDirectory('/srv/state/superagent')).toBe('/srv/tokens-test')
+    delete process.env.DSH_WORKDIR
+    expect(mainSessionDirectory('/srv/state/superagent')).toBe(process.cwd())
+  } finally {
+    if (previous === undefined) delete process.env.DSH_WORKDIR
+    else process.env.DSH_WORKDIR = previous
+  }
+})
 const runTool = async (sessionId: string, name: string, args: unknown) => {
   const tool = tools.get(sessionId)?.get(name)
   if (!tool) throw new Error(`Tool ${name} is not registered for ${sessionId}`)

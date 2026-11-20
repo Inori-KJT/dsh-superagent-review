@@ -46,6 +46,8 @@ interface SessionBinding { disposers: (() => void)[]; scope?: Context; skills?: 
 
 /** The agent presets Executor Sessions and the main Session are created with, which the bundle's patch defines. */
 export const WORKER_PRESET = 'dsh-superagent-worker', ROUTER_PRESET = 'dsh-superagent-router'
+/** Human-readable title for a Session backed by an external CLI. */
+export const externalSessionTitle = (backend: 'Codex' | 'Claude Code', ticketTitle: string): string => `${backend} · ${ticketTitle}`
 declare module '@deepseek-ai/cordis' {
   interface Events {
     /** DSH's agent preset registry selected `agentPreset` for a Session. */
@@ -168,7 +170,7 @@ export class Sessions {
       result = await this.ctx.sessionController.resolveAgent(id as SessionId)
     }
     if ('error' in result) throw result.error
-    await this.ctx.sessionController.rename({ sessionId: id as SessionId, title: `[${backend}] ${ticket.title}` })
+    await this.ctx.sessionController.rename({ sessionId: id as SessionId, title: externalSessionTitle(backend, ticket.title) })
     await this.agentDelivery.recordPending(result.agent)
     await this.agentDelivery.send(result.agent, key(requestId), text, { record: `${backend} · ${text.replace(/\s+/g, ' ').slice(0, 160)}` }, this.host.lifetime)
   }

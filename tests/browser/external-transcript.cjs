@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const BASE = process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:3051';
-const TITLE = process.env.PLAYWRIGHT_SESSION_TITLE || '[Codex] 检查流水线 pl-prefill-decode-perf 能否验证 prefill 与 decode';
+const TITLE = process.env.PLAYWRIGHT_SESSION_TITLE || 'Codex · 检查流水线 pl-prefill-decode-perf 能否验证 prefill 与 decode';
 (async () => {
   assert(process.env.PLAYWRIGHT_PASS, 'PLAYWRIGHT_PASS is required');
   const browser = await chromium.launch({ headless: true });

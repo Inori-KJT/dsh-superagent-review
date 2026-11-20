@@ -237,6 +237,22 @@ function RowsField({ field, value, saved, onChange, labels, refreshLabels }: {
     </li>)}</ul>}
   </div>
 }
+function ListField({ field, value, onChange }: { field: Extract<FieldSpec, { type: 'list' }>; value: unknown; onChange: (next: unknown) => void }) {
+  const { t } = usePanel()
+  const items = Array.isArray(value) ? value.map(item => String(item)) : []
+  const set = (index: number, item: string) => onChange(items.map((value, position) => position === index ? item : value))
+  return <div className="dt-field">
+    <div className="dt-subhead"><span className="dt-field-head">{localized(t, field.label)}<span className="dt-count">{items.length || ''}</span></span>
+      <Button variant="ghost" size="sm" icon={<Icon name="plus" />} onClick={() => onChange([...items, ''])}>{localized(t, field.addLabel) || t('addRow')}</Button></div>
+    {field.hint && <InfoTip text={localized(t, field.hint)} />}
+    <ul className="dt-rows">{items.map((item, index) => <li key={index} className="dt-rows-item">
+      <Input aria-label={localized(t, field.label)} placeholder={localized(t, field.label)} required pattern={field.itemPattern} value={item}
+        onChange={event => set(index, event.target.value)} />
+      <Button variant="ghost" size="sm" icon={<Icon name="trash" />} aria-label={t('removeRow', { name: item || localized(t, field.label) })}
+        onClick={() => onChange(items.filter((_, position) => position !== index))} />
+    </li>)}</ul>
+  </div>
+}
 export function SourceField({ field, value, saved, fact, onChange, labels, refreshLabels }: {
   field: FieldSpec; value: unknown; saved: unknown; fact: Localized | string | undefined; onChange: (next: unknown) => void
   labels: Record<string, string>
@@ -264,6 +280,7 @@ export function SourceField({ field, value, saved, fact, onChange, labels, refre
         : <Input value={String(value ?? '')} readOnly={field.readonly} pattern={field.pattern} spellCheck={false}
           onChange={event => onChange(event.target.value)} />}
     </Field>
+    case 'list': return <ListField field={field} value={value} onChange={onChange} />
     case 'fact': return <div className="dt-field">
       <span className="dt-field-head">{label}{hint && <InfoTip text={hint} />}</span>
       <span className="dt-mono">{localized(t, fact) || t('empty')}</span>

@@ -104,11 +104,11 @@ export const githubKind: SourceKind<GithubConfig> = {
       { key: 'DSH_SUPERAGENT_GITHUB_ACCOUNT', description: { zh: '智能体的 GitHub 账号；gh 以它登录，除自动合并外的 GitHub 操作都用 gh，不用其他账号或凭据', en: 'The agent\'s GitHub account. gh is signed in to it; use gh for every GitHub operation except auto-merge, and never another account or credential' } },
       { key: 'DSH_SUPERAGENT_GITHUB_COMMIT_EMAIL', description: { zh: '智能体账号的提交邮箱。这里的 git 没有身份：按提示词写明的作者提交，没有写明时用智能体账号和这个邮箱', en: 'Commit email of the agent\'s account. git has no identity here: commit as the author these instructions name, or as the agent\'s account with this email when they name none' } },
       { key: 'DSH_SUPERAGENT_GITHUB_NUMBER', description: { zh: '接下工单的 Issue 或 PR 编号；工单不是从 GitHub 来的时为空', en: 'Number of the Issue or PR that started the ticket; empty when the ticket did not start on GitHub' } },
-      { key: 'DSH_SUPERAGENT_GITHUB_PR_HEAD', description: { zh: '接下工单的 PR head 引用：GitHub 为 refs/pull/<编号>/head，GitCode 为 refs/merge_requests/<编号>/head；不是 PR 时为空', en: 'Head ref of the source PR: refs/pull/<number>/head on GitHub or refs/merge_requests/<number>/head on GitCode; empty for other triggers' } },
+      { key: 'DSH_SUPERAGENT_GITHUB_PR_HEAD', description: { zh: '接下工单的 PR head 引用：GitHub 为 refs/pull/<编号>/head，GitCode 为 refs/merge-requests/<编号>/head；不是 PR 时为空', en: 'Head ref of the source PR: refs/pull/<number>/head on GitHub or refs/merge-requests/<number>/head on GitCode; empty for other triggers' } },
     ],
     values: ({ deployment, config, trigger }) => {
       const number = trigger?.threads[0]?.source === SOURCE ? Number(trigger.meta.number) || 0 : 0
-      const prRef = config.platform === 'gitcode' ? 'merge_requests' : 'pull'
+      const prRef = config.platform === 'gitcode' ? 'merge-requests' : 'pull'
       return { DSH_SUPERAGENT_PLATFORM: config.platform, DSH_SUPERAGENT_GITHUB_REPOSITORY: deployment.repository, DSH_SUPERAGENT_GITHUB_ACCOUNT: deployment.github.login, DSH_SUPERAGENT_GITHUB_COMMIT_EMAIL: deployment.github.noreply, DSH_SUPERAGENT_GITHUB_NUMBER: number ? String(number) : '',
         DSH_SUPERAGENT_GITHUB_PR_HEAD: number && trigger?.meta.isPr === true ? `refs/${prRef}/${number}/head` : '' }
     },

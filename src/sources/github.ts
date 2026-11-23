@@ -171,11 +171,12 @@ const newRound = (signal?: AbortSignal): Round => ({ started: new Date().toISOSt
 const stopped = (ctx: SourceContext, round: Round): boolean => !!round.signal?.aborted || !ctx.config(SOURCE)
 export interface Retry { since: string; pr: boolean; failedAt?: string; attempts?: number }
 const RETRY_WINDOW_MS = 24 * 3600_000
-/** True when GitHub returns HTTP 410 (Gone); HTTP 404 is retried because it can indicate revoked access to a private repository. */
-const deleted = (error: unknown): boolean => error instanceof CliError && error.code === 410
-/** Records a failed read on the Thread and in the round; deleted (410) or abandoned (24h+) threads do not fail the round. */
+/** True when a target is permanently gone. GitCode uses 404 for deleted Issues and merge requests. */
+const deleted = (error: unknown, platform: string): boolean => error instanceof CliError
+  && (error.code === 410 || (platform === 'gitcode' && error.code === 404))
+/** Records a failed read on the Thread and in the round; deleted or abandoned (24h+) threads do not fail the round. */
 function failed(ctx: SourceContext, round: Round, number: number, error: unknown, abandoned = false): void {
-  if (deleted(error)) round.dropped.push(number)
+  if (deleted(error, ctx.deployment.github.platform ?? 'github')) round.dropped.push(number)
   else if (abandoned) round.abandoned.push(number)
   else round.failures.push(`#${number}: ${String(error)}`)
   ctx.threads.patch(`github:${number}`, { pollError: String(error) })
@@ -369,7 +370,7 @@ async function pollNotifications(ctx: SourceContext, round: Round): Promise<{ co
       // Abandon notification retries after 24 hours of failures so a permanently unreadable thread does not hold source health in error; its cursor stays so a later notification or thread poll still reads what was missed.
       const abandoned = Date.parse(round.started) - Date.parse(retry.failedAt) >= RETRY_WINDOW_MS
       failed(ctx, round, number, error, abandoned)
-      if (!deleted(error) && !abandoned) { retries[number] = retry; continue }
+      if (!deleted(error, ctx.deployment.github.platform ?? 'github') && !abandoned) { retries[number] = retry; continue }
       delete retries[number]
     }
   }
@@ -468,7 +469,7 @@ export async function pollThreads(ctx: SourceContext, signal?: AbortSignal, roun
     try { await pollThread(ctx, round, thread) }
     catch (error) {
       if (stopped(ctx, round)) throw error
-      if (deleted(error)) round.dropped.push(Number(thread.ref.id)); else round.failures.push(`${thread.key}: ${String(error)}`)
+      if (deleted(error, ctx.deployment.github.platform ?? 'github')) round.dropped.push(Number(thread.ref.id)); else round.failures.push(`${thread.key}: ${String(error)}`)
       throw error
     }
   }, thread => round.read.has(Number(thread.ref.id)))

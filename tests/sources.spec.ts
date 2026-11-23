@@ -806,6 +806,17 @@ describe('github source', () => {
     expect(h.health.github).toMatchObject({ state: 'ready', detail: expect.stringContaining('deleted on GitHub: #5, #7, #8') })
     h.store.close()
   })
+  it('drops GitCode Issues and merge requests that answer 404 without failing source health', async () => {
+    const h = host({ deployment: testDeployment({ github: { ...testDeployment().github, platform: 'gitcode' } }) })
+    subscribed(h, { source: 'github', id: '8' }, { number: 8, isPr: false, title: 'Deleted Issue' })
+    subscribed(h, { source: 'github', id: '260' }, { number: 260, isPr: true, title: 'Deleted merge request' })
+    github(h, { issues: [], 'issues/8/comments': refused(404, 'Issue Not Found'), 'pulls/260': refused(404, 'merge request not found') })
+    await pollRound(h)
+    expect(h.health.github).toMatchObject({ state: 'ready', detail: expect.stringContaining('deleted on GitHub: #8, #260') })
+    expect(h.store.threads.get('github:8')!.meta.pollError).toContain('Issue Not Found')
+    expect(h.store.threads.get('github:260')!.meta.pollError).toContain('merge request not found')
+    h.store.close()
+  })
   it('waits for setup, pauses while the Source is off, and counts only consecutive failed polls towards an error', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {

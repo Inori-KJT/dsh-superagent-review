@@ -31,7 +31,19 @@ export async function sendGithub(host: Pick<SourceContext, 'commands'>, message:
         .catch((error: unknown) => { if (missing(error)) return undefined; throw error })
       rootId = source ? source.in_reply_to_id ?? source.id : undefined
     }
-    const path = rootId !== undefined ? `pulls/${number}/comments` : platform === 'gitcode' && address?.pr ? `pulls/${number}/comments` : `issues/${number}/comments`
+    let isGitCodePr = platform === 'gitcode' && !!address?.pr
+    // Older persisted messages can have only a number in their channel
+    // address. Probe the PR endpoint before falling back to an Issue so those
+    // messages can be delivered after the source learned the PR URL.
+    if (platform === 'gitcode' && !address?.pr && !message.channel.address.url) {
+      try {
+        await commands.api(z.unknown(), `pulls/${number}`)
+        isGitCodePr = true
+      } catch (error) {
+        if (!missing(error)) throw error
+      }
+    }
+    const path = rootId !== undefined ? `pulls/${number}/comments` : isGitCodePr ? `pulls/${number}/comments` : `issues/${number}/comments`
     const marker = `<!-- dsh-superagent:${message.id} -->`
     const mine = (comment: z.infer<typeof CommentSchema>) => sameName(comment.user?.login ?? '', github.login)
       && (rootId === undefined || comment.in_reply_to_id === rootId) && (comment.body ?? '').includes(marker)

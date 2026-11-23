@@ -58,6 +58,15 @@ describe('account-isolated operations', () => {
     expect(githubKind.channel!.link(githubChannel(8, url).address, { repository: REPOSITORY, github: gitcode.github }))
       .toEqual({ url, label: { zh: 'GitCode #8', en: 'GitCode #8' } })
   })
+  it('recovers the GitCode PR endpoint for an old channel address without a URL', async () => {
+    const gitcode = testDeployment({ github: { ...testDeployment().github, platform: 'gitcode' } })
+    const commands = new Commands(() => gitcode, {}, new AbortController().signal)
+    vi.spyOn(commands, 'pages').mockResolvedValue([])
+    const gh = vi.spyOn(commands, 'gh').mockResolvedValue({})
+    await send(commands, { ...reply, channel: githubChannel(8) })
+    expect(gh).toHaveBeenNthCalledWith(1, ['api', `repos/${REPOSITORY}/pulls/8`])
+    expect(gh).toHaveBeenNthCalledWith(2, ['api', `repos/${REPOSITORY}/pulls/8/comments`, '--method', 'POST', '-f', expect.stringContaining('Done')])
+  })
   it('routes review-comment replies to the root review comment', async () => {
     const commands = new Commands(() => deployment, {}, new AbortController().signal); vi.spyOn(commands,'pages').mockResolvedValue([])
     const gh = vi.spyOn(commands,'gh').mockResolvedValueOnce({ id: 7, in_reply_to_id: 3 }).mockResolvedValueOnce({})

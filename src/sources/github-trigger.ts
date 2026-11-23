@@ -72,7 +72,9 @@ export function commentTrigger(comment: GithubComment, ref: PullRef, kind: 'conv
   return { id, source: SOURCE, threads: [{ source: SOURCE, id: String(ref.number) }], ...author(comment.user, agent), at,
     text: commentText(comment, kind),
     ...(mentions(comment.body ?? '', agent) ? { addressed: 'mention' as const } : {}),
-    channel: githubChannel(ref.number, comment.html_url ?? undefined),
+    // GitCode comments may omit html_url. Keep the parent PR URL so replies
+    // still select the merge-request comments endpoint in that case.
+    channel: githubChannel(ref.number, comment.html_url ?? ref.url),
     ...(comment.html_url ?? ref.url ? { url: comment.html_url ?? ref.url } : {}),
     meta: { number: ref.number, isPr: ref.isPr, ...(ref.prAuthor ? { prAuthor: ref.prAuthor } : {}), commentId: comment.id, kind,
       ...comment.path ? { path: comment.path, line: comment.line ?? comment.original_line ?? null } : {},

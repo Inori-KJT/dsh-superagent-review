@@ -1,5 +1,5 @@
 /** Reliable outbound message delivery backed by persistent receipts and retried reply effects. */
-import type { OutboundMessage, Outbox as OutboxPort, ReplyStatus } from '../core/index.ts'
+import type { ChannelRef, OutboundMessage, Outbox as OutboxPort, ReplyStatus } from '../core/index.ts'
 import type { Commands } from '../infra/commands.ts'
 import { checkedImText } from '../infra/text.ts'
 import type { SourceRegistry } from '../sources/registry.ts'
@@ -7,11 +7,24 @@ import { FAILURES_BEFORE_ERROR, Later, type Effects } from './effects.ts'
 import type { Store } from './store.ts'
 
 export interface OutboxHost {
-  readonly store: Pick<Store, 'atomic' | 'receipts'>
+  readonly store: Pick<Store, 'atomic' | 'receipts' | 'threads'>
   readonly effects: Pick<Effects, 'enqueue' | 'cancel' | 'handle' | 'idle'>
   readonly sources: Pick<SourceRegistry, 'instance' | 'channelAllowed' | 'send'>
   readonly commands: Commands
   paused(): boolean
+}
+
+/** Rehydrates a GitHub channel URL from its Thread for messages persisted before URL propagation was fixed. */
+function deliveryChannel(store: Pick<Store, 'threads'>, commands: Commands, channel: ChannelRef): ChannelRef {
+  if (channel.source !== 'github' || channel.address.url) return channel
+  const thread = store.threads.get(channel.thread)
+  if (thread?.meta.isPr !== true) return channel
+  const number = channel.address.number
+  if (!number) return channel
+  const platform = commands.deployment.github.platform ?? 'github'
+  const base = platform === 'gitcode' ? 'https://gitcode.com' : 'https://github.com'
+  const path = platform === 'gitcode' ? 'merge_requests' : 'pull'
+  return { ...channel, address: { ...channel.address, url: `${base}/${commands.deployment.repository}/${path}/${number}` } }
 }
 
 /**
@@ -45,7 +58,7 @@ export class Outbox implements OutboxPort {
     if (store.receipts.behind(id, FAILURES_BEFORE_ERROR)) throw new Later('An earlier message of this ticket to this conversation waits')
     if (!sources.channelAllowed(receipt.channel)) { store.receipts.settle(receipt, 'channelIgnored'); return }
     // A permanently unreachable target (such as a recalled message or deleted Issue) settles as `channelGone` so its receipt prevents retries.
-    const result = await sources.send(receipt, commands)
+    const result = await sources.send({ ...receipt, channel: deliveryChannel(store, commands, receipt.channel) }, commands)
     if (result === 'waiting') throw new Later('The Source is not installed')
     store.receipts.settle(receipt, result === 'gone' ? 'channelGone' : 'sent')
   }

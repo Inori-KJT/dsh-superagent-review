@@ -142,7 +142,7 @@ export class CliExecutor implements Executor {
       await this.enqueue(ticket, assignment, message).promise
     } catch (error) {
       if (this.host.closing() || error instanceof Later) throw error
-      this.failed(ticketId, assignmentId, String(error))
+      this.launchFailed(ticketId, assignmentId, String(error))
     } finally { this.host.slots.free(ticketId) }
   }
 
@@ -336,6 +336,17 @@ export class CliExecutor implements Executor {
 
   private failed(ticketId: string, assignmentId: string, summary: string): void {
     if (!this.current(ticketId, assignmentId)) return
+    this.host.store.atomic(() => {
+      const updated = this.host.engine.report(ticketId, { state: 'failed', summary })
+      const relay = resultRelay(updated, 'failed', summary)
+      this.host.sessions.relay(relay.id, relay.text)
+    })
+  }
+
+  /** Record a failed launch even though the assignment has not reached `running` yet. */
+  private launchFailed(ticketId: string, assignmentId: string, summary: string): void {
+    const ticket = this.host.store.tickets.get(ticketId)
+    if (!ticket || !liveTicket(ticket) || latestAssignment(ticket)?.id !== assignmentId) return
     this.host.store.atomic(() => {
       const updated = this.host.engine.report(ticketId, { state: 'failed', summary })
       const relay = resultRelay(updated, 'failed', summary)

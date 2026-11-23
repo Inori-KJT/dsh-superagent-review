@@ -126,6 +126,19 @@ it('queues a pending external assignment after the effect dispatcher starts', as
   expect(host.runtime.effects.pending('cli-launch', assignment.id)).toBe(true)
 })
 
+it('records a prepare failure for a pending external assignment', async () => {
+  const host = await externalHost('codex', async request => {
+    request.started?.(); request.session?.('codex-should-not-start')
+    return { sessionId: 'codex-should-not-start', report: { state: 'waiting', summary: 'Unexpected launch' } }
+  })
+  await host.runtime.settings.pause(true, 'panel')
+  const { ticket } = await host.acceptedTicket(feishu('1', '@bot 修复回归'))
+  const assignment = host.runtime.store.tickets.get(ticket.id)!.assignments.at(-1)!
+  ;(host.runtime.executor.cli as unknown as { launchFailed: (ticketId: string, assignmentId: string, summary: string) => void })
+    .launchFailed(ticket.id, assignment.id, 'The prepare command failed: HTTP 418')
+  expect(latestReport(host.runtime.store.tickets.get(ticket.id)!)).toMatchObject({ state: 'failed', summary: 'The prepare command failed: HTTP 418' })
+})
+
 it('resumes the same native conversation after a transient first-turn failure', { timeout: 30_000 }, async () => {
   const requests: CliRunRequest[] = []
   const host = await externalHost('claude-code', async request => {

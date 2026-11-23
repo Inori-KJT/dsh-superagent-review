@@ -67,6 +67,14 @@ describe('account-isolated operations', () => {
     expect(gh).toHaveBeenNthCalledWith(1, ['api', `repos/${REPOSITORY}/pulls/8`])
     expect(gh).toHaveBeenNthCalledWith(2, ['api', `repos/${REPOSITORY}/pulls/8/comments`, '--method', 'POST', '-f', expect.stringContaining('Done')])
   })
+  it('drops a GitCode reply when its known Issue or PR no longer exists', async () => {
+    const gitcode = testDeployment({ github: { ...testDeployment().github, platform: 'gitcode' } })
+    const commands = new Commands(() => gitcode, {}, new AbortController().signal)
+    vi.spyOn(commands, 'pages').mockResolvedValue([])
+    vi.spyOn(commands, 'gh').mockRejectedValue(commandError({ stderr: 'gh: Issue Not Found (HTTP 404)', code: 1 }))
+    const url = `https://gitcode.com/${REPOSITORY}/merge_requests/8`
+    await expect(send(commands, { ...reply, channel: githubChannel(8, url) })).resolves.toBe('gone')
+  })
   it('routes review-comment replies to the root review comment', async () => {
     const commands = new Commands(() => deployment, {}, new AbortController().signal); vi.spyOn(commands,'pages').mockResolvedValue([])
     const gh = vi.spyOn(commands,'gh').mockResolvedValueOnce({ id: 7, in_reply_to_id: 3 }).mockResolvedValueOnce({})

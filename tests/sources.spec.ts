@@ -331,6 +331,9 @@ describe('github source', () => {
     // A review bot on an ordinary account counts as a person here; the prompts name it as automated.
     expect(commentTrigger({ id: 6, body: 'x', user: { login: 'review-bot', type: 'User' } }, { number: 7, isPr: false }, 'conversation', 'agent-bot').human).toBe(true)
     expect(commentTrigger({ id: 7, body: 'x', user: { login: 'ci[bot]', type: 'Bot' } }, { number: 7, isPr: false }, 'conversation', 'agent-bot').human).toBe(false)
+    expect(commentTrigger({ id: 12, body: 'review', user: { login: 'alice' } },
+      { number: 7, isPr: true, url: 'https://gitcode.com/acme/widgets/merge_requests/7' }, 'conversation', 'agent-bot'))
+      .toMatchObject({ channel: { address: { number: '7', url: 'https://gitcode.com/acme/widgets/merge_requests/7' } } })
     // A review decision reaches the ticket even without a body; a plain review comment carries only its body.
     const review = (fields: Partial<GithubComment>) => commentTrigger({ id: 8, user: { login: 'carol', type: 'User' }, submitted_at: '2026-09-01T00:00:00Z', ...fields }, { number: 7, isPr: true }, 'review', 'agent-bot').text
     expect(review({ state: 'APPROVED', commit_id: 'abc123' })).toBe('APPROVED review of commit abc123')

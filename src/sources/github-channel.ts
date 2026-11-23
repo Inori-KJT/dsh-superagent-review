@@ -13,7 +13,8 @@ const CommentSchema = z.looseObject({
 /** True when a target is permanently unreachable. GitHub 404 remains retryable because it can hide lost private-repo access. */
 const gone = (error: unknown, platform: string, knownGitCodeTarget: boolean): boolean => error instanceof CliError
   && (error.code === 410 || (error.code === 403 && /locked/i.test(error.message))
-    || (platform === 'gitcode' && knownGitCodeTarget && error.code === 404))
+    || (platform === 'gitcode' && knownGitCodeTarget && (error.code === 404
+      || (error.code === 405 && /merged|closed/i.test(error.message)))))
 const missing = (error: unknown): boolean => error instanceof CliError && (error.code === 404 || error.code === 410)
 /** Posts a comment or review-thread reply with an embedded HTML marker so retries do not create duplicate comments. */
 export async function sendGithub(host: Pick<SourceContext, 'commands'>, message: OutboundMessage): Promise<'sent' | 'gone'> {

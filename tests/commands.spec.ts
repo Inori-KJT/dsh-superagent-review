@@ -75,6 +75,16 @@ describe('account-isolated operations', () => {
     const url = `https://gitcode.com/${REPOSITORY}/merge_requests/8`
     await expect(send(commands, { ...reply, channel: githubChannel(8, url) })).resolves.toBe('gone')
   })
+  it('drops a GitCode reply when the known merge request has already merged', async () => {
+    const gitcode = testDeployment({ github: { ...testDeployment().github, platform: 'gitcode' } })
+    const commands = new Commands(() => gitcode, {}, new AbortController().signal)
+    vi.spyOn(commands, 'pages').mockResolvedValue([])
+    vi.spyOn(commands, 'gh').mockRejectedValue(commandError({
+      stderr: 'gh: The current merge request is not allowed to be reviewed after being merged, change the settings to enable this operation (HTTP 405)', code: 1,
+    }))
+    const url = `https://gitcode.com/${REPOSITORY}/merge_requests/8`
+    await expect(send(commands, { ...reply, channel: githubChannel(8, url) })).resolves.toBe('gone')
+  })
   it('routes review-comment replies to the root review comment', async () => {
     const commands = new Commands(() => deployment, {}, new AbortController().signal); vi.spyOn(commands,'pages').mockResolvedValue([])
     const gh = vi.spyOn(commands,'gh').mockResolvedValueOnce({ id: 7, in_reply_to_id: 3 }).mockResolvedValueOnce({})

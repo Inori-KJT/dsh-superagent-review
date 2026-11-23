@@ -10,9 +10,10 @@ import { githubAddress, githubPage } from './github-trigger.ts'
 const CommentSchema = z.looseObject({
   id: z.number(), body: z.string().nullish(), in_reply_to_id: z.number().nullish(), user: z.looseObject({ login: z.string() }).nullish(),
 })
-/** True when an issue is permanently deleted (410) or locked (403); 404 is retried because it can indicate temporary permission loss on a private repo. */
-const gone = (error: unknown): boolean => error instanceof CliError
-  && (error.code === 410 || (error.code === 403 && /locked/i.test(error.message)))
+/** True when a target is permanently unreachable. GitHub 404 remains retryable because it can hide lost private-repo access. */
+const gone = (error: unknown, platform: string, knownGitCodeTarget: boolean): boolean => error instanceof CliError
+  && (error.code === 410 || (error.code === 403 && /locked/i.test(error.message))
+    || (platform === 'gitcode' && knownGitCodeTarget && error.code === 404))
 const missing = (error: unknown): boolean => error instanceof CliError && (error.code === 404 || error.code === 410)
 /** Posts a comment or review-thread reply with an embedded HTML marker so retries do not create duplicate comments. */
 export async function sendGithub(host: Pick<SourceContext, 'commands'>, message: OutboundMessage): Promise<'sent' | 'gone'> {
@@ -20,10 +21,11 @@ export async function sendGithub(host: Pick<SourceContext, 'commands'>, message:
   const { repository, github } = commands.deployment
   const number = Number(message.channel.address.number)
   if (!number) throw new Error('Missing GitHub reply target')
+  const platform = github.platform ?? 'github'
+  let knownGitCodeTarget = platform === 'gitcode' && !!message.channel.address.url
   try {
     // Retained trigger URLs also route replies queued before thread-aware delivery.
     const address = githubAddress(message.channel.address.url ?? '', repository)
-    const platform = github.platform ?? 'github'
     let rootId: number | undefined
     if (platform === 'github' && address?.pr && address.discussion && address.number === number) {
       // Fall back to a top-level PR comment if the target inline review comment was deleted.
@@ -39,6 +41,7 @@ export async function sendGithub(host: Pick<SourceContext, 'commands'>, message:
       try {
         await commands.api(z.unknown(), `pulls/${number}`)
         isGitCodePr = true
+        knownGitCodeTarget = true
       } catch (error) {
         if (!missing(error)) throw error
       }
@@ -52,7 +55,7 @@ export async function sendGithub(host: Pick<SourceContext, 'commands'>, message:
     await commands.api(z.unknown(), target, '--method', 'POST', '-f', `body=${message.text}\n\n${marker}`)
     return 'sent'
   } catch (error) {
-    if (gone(error)) return 'gone'
+    if (gone(error, platform, knownGitCodeTarget)) return 'gone'
     throw error
   }
 }

@@ -109,6 +109,23 @@ it('ignores a durable launch row for an assignment whose turn already ended', as
   expect(requests).toHaveLength(1)
 })
 
+it('queues a pending external assignment after the effect dispatcher starts', async () => {
+  const host = await externalHost('codex', async request => {
+    request.started?.(); request.session?.('codex-pending-recovery')
+    return { sessionId: 'codex-pending-recovery', report: { state: 'waiting', summary: 'Initial turn' } }
+  })
+  await host.runtime.settings.pause(true, 'panel')
+  const { ticket } = await host.acceptedTicket(feishu('1', '@bot 修复回归'))
+  const stored = host.runtime.store.tickets.get(ticket.id)!
+  const assignment = stored.assignments.at(-1)!
+  assignment.state = 'pending'
+  delete assignment.report
+  delete assignment.startedAt
+  host.runtime.store.tickets.save(stored)
+  host.runtime.executor.resume()
+  expect(host.runtime.effects.pending('cli-launch', assignment.id)).toBe(true)
+})
+
 it('resumes the same native conversation after a transient first-turn failure', { timeout: 30_000 }, async () => {
   const requests: CliRunRequest[] = []
   const host = await externalHost('claude-code', async request => {

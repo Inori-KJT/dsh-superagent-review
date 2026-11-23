@@ -239,9 +239,12 @@ export class Runtime extends Service implements SourceHost {
     for (const id of this.settings.syncable()) await this.settings.sync(id).catch(() => { /* sync() records its failure in health. */ })
     // If stop() was called while awaiting setup, session creation, or policy sync, do not start background loops.
     if (this.closing()) return
-    this.executor.resume()
     this.passes.start()
     this.effects.start()
+    // Start the durable effect dispatcher before re-queuing persisted pending
+    // assignments. This makes startup recovery visible to the queue and lets
+    // external CLI assignments enter cli-launch immediately.
+    this.executor.resume()
     this.runtimeHealth.set({ state: 'ready', detail: 'Orchestrator is ready', at: now() })
   }
   private httpHost(): HttpHost {

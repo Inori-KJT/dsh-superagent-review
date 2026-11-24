@@ -5,7 +5,8 @@ import { CliError } from '../infra/commands.ts'
 import { sameName } from '../infra/text.ts'
 import type { SourceContext } from './host.ts'
 import type { ChannelLink, ChannelLinks } from './kind.ts'
-import { githubAddress, githubPage } from './github-trigger.ts'
+import { githubAddress, githubPage, githubRepository } from './github-trigger.ts'
+import type { GithubConfig } from './github.ts'
 
 const CommentSchema = z.looseObject({
   id: z.number(), body: z.string().nullish(), in_reply_to_id: z.number().nullish(), user: z.looseObject({ login: z.string() }).nullish(),
@@ -17,8 +18,16 @@ const gone = (error: unknown, platform: string, knownGitCodeTarget: boolean): bo
       || (error.code === 405 && /merged|closed/i.test(error.message)))))
 const missing = (error: unknown): boolean => error instanceof CliError && (error.code === 404 || error.code === 410)
 /** Posts a comment or review-thread reply with an embedded HTML marker so retries do not create duplicate comments. */
-export async function sendGithub(host: Pick<SourceContext, 'commands'>, message: OutboundMessage): Promise<'sent' | 'gone'> {
-  const { commands } = host
+export async function sendGithub(host: Pick<SourceContext, 'commands'>, message: OutboundMessage, config: GithubConfig): Promise<'sent' | 'gone'> {
+  const url = message.channel.address.url ?? ''
+  const target = githubRepository(url)
+  const configured = config.repositories?.length ? config.repositories : [host.commands.deployment.repository]
+  if (target && !configured.some(repository => sameName(repository, target))) {
+    throw new Error(`GitHub reply target is not a configured repository: ${target}`)
+  }
+  // Repository polling scopes reads with Commands.forRepository; replies must use
+  // the same repository instead of always posting through the primary deployment.
+  const commands = !target || sameName(target, host.commands.deployment.repository) ? host.commands : host.commands.forRepository(target)
   const { repository, github } = commands.deployment
   const number = Number(message.channel.address.number)
   if (!number) throw new Error('Missing GitHub reply target')
@@ -26,7 +35,7 @@ export async function sendGithub(host: Pick<SourceContext, 'commands'>, message:
   let knownGitCodeTarget = platform === 'gitcode' && !!message.channel.address.url
   try {
     // Retained trigger URLs also route replies queued before thread-aware delivery.
-    const address = githubAddress(message.channel.address.url ?? '', repository)
+    const address = githubAddress(url, repository)
     let rootId: number | undefined
     if (platform === 'github' && address?.pr && address.discussion && address.number === number) {
       // Fall back to a top-level PR comment if the target inline review comment was deleted.

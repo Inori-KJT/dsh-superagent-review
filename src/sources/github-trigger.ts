@@ -11,10 +11,12 @@ export const githubChannel = (number: number, url?: string): ChannelRef =>
 export const githubPage = (repository: string, number: number, pr = false, platform: RepositoryPlatform = 'github'): string =>
   platform === 'gitcode' ? `https://gitcode.com/${repository}/${pr ? 'merge_requests' : 'issues'}/${number}`
     : `https://github.com/${repository}/${pr ? 'pull' : 'issues'}/${number}`
+const GITHUB_ADDRESS = /^https:\/\/(?:api\.github\.com\/repos|github\.com|gitcode\.com\/api\/v5\/repos|gitcode\.com)\/([^/]+\/[^/]+)\/(issues|pulls?|merge_requests)\/(\d+)\/?(?:#discussion_r(\d+)|#note_(\d+)|#[\w-]*)?$/i
+/** Repository named by a supported GitHub or GitCode Issue, PR, or review-comment URL. */
+export function githubRepository(url: string): string | undefined { return GITHUB_ADDRESS.exec(url)?.[1] }
 /** Parses a web or API URL for an Issue, PR, or review comment in `repository`; returns undefined for other URLs or repositories. */
 export function githubAddress(url: string, repository: string): { number: number; pr: boolean; discussion?: number } | undefined {
-  const address = /^https:\/\/(?:api\.github\.com\/repos|github\.com|gitcode\.com\/api\/v5\/repos|gitcode\.com)\/([^/]+\/[^/]+)\/(issues|pulls?|merge_requests)\/(\d+)\/?(?:#discussion_r(\d+)|#note_(\d+)|#[\w-]*)?$/i
-  const match = address.exec(url)
+  const match = GITHUB_ADDRESS.exec(url)
   if (!match || !sameName(match[1]!, repository)) return undefined
   const discussion = match[4] ?? match[5]
   return { number: Number(match[3]), pr: match[2]!.toLowerCase() !== 'issues', ...discussion ? { discussion: Number(discussion) } : {} }

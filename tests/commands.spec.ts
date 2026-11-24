@@ -47,6 +47,28 @@ describe('account-isolated operations', () => {
     await expect(new Commands(() => deployment, {}, new AbortController().signal).pages(z.unknown(),
       '../../someone/else/issues')).rejects.toThrow()
   })
+  it('posts each reply to the configured repository named by its channel URL', async () => {
+    const second = 'acme/gadgets'
+    const configured = new SourceRegistry(() => SettingsSchema.parse({ sources: { github: {
+      enabled: true, config: { platform: 'github', repositories: [REPOSITORY, second] },
+    } } }))
+    configured.register(githubKind)
+    const commands = new Commands(() => deployment, {}, new AbortController().signal)
+    const run = vi.spyOn(Commands.prototype, 'run').mockImplementation(async (_program, args) =>
+      args.includes('--paginate') ? '[[]]' : '{}')
+    try {
+      for (const repository of [REPOSITORY, second]) {
+        const url = `https://github.com/${repository}/issues/8`
+        expect(await configured.send({ ...reply, channel: githubChannel(8, url) }, commands)).toBe('sent')
+      }
+      const posts = run.mock.calls.filter(([, args]) => args.includes('--method'))
+      expect(posts.map(([, args]) => args[1])).toEqual([
+        `repos/${REPOSITORY}/issues/8/comments`, `repos/${second}/issues/8/comments`,
+      ])
+      await expect(configured.send({ ...reply, channel: githubChannel(8, 'https://github.com/acme/other/issues/8') }, commands))
+        .rejects.toThrow('not a configured repository')
+    } finally { run.mockRestore() }
+  })
   it('posts GitCode PR replies to the PR comments endpoint and builds GitCode links', async () => {
     const gitcode = testDeployment({ github: { ...testDeployment().github, platform: 'gitcode' } })
     const commands = new Commands(() => gitcode, {}, new AbortController().signal)

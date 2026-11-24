@@ -146,7 +146,9 @@ function sourceSettings(): SourceView[] {
       value: { enabled: server.settings.sources[kind.kind]?.enabled ?? true, config },
         revision: server.revisions[`source:${kind.kind}`] ?? 0,
       restarts: SETUP_FIELDS[kind.kind] ?? [], fields: kind.fields, facts: kind.facts?.(resolved()) ?? {},
-      labels: kind.kind === 'feishu' ? { oc_team: '团队群', oc_other: '另一个群', ...server.joined } : {}, ...problem ? { problem } : {},
+      labels: kind.kind === 'feishu' ? { oc_team: '团队群', oc_other: '另一个群', ...server.joined } : {},
+      ...kind.kind === 'github' && config.platform === 'gitcode' && server.setup.accounts ? { account: server.setup.accounts.agent } : {},
+      ...problem ? { problem } : {},
       ...policy ? { policy } : {} }
   })
 }
@@ -159,7 +161,9 @@ function sourceStatuses(): SourceStatusRow[] {
       : health.some(item => item.state === 'starting') ? 'starting' : health.some(item => item.state === 'paused') ? 'paused' : 'ready'
     const feishu = kind.kind === 'feishu'
     const config = kind.schema.parse(server.settings.sources[kind.kind]?.config ?? {})
-    return { id: kind.kind, title: kind.titleFor?.(config) ?? kind.title, installed: true, enabled, state, health, ...problem ? { problem } : {},
+    return { id: kind.kind, title: kind.titleFor?.(config) ?? kind.title, installed: true, enabled, state, health,
+      ...kind.kind === 'github' && config.platform === 'gitcode' && server.setup.accounts ? { account: server.setup.accounts.agent } : {},
+      ...problem ? { problem } : {},
       stats: { received: feishu ? 12 : 0, filtered: feishu ? 2 : 0, lastAt: '2026-09-23T00:00:00Z' },
       filtered: feishu ? [] : [{ id: 'e9', at: '2026-09-23T00:02:00Z', actor: actor('github', 'someone'), preview: 'looks wrong',
         reason: { code: 'source_disabled' } }],

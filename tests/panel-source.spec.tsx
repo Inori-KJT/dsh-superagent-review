@@ -98,11 +98,11 @@ it('names the repository Source GitCode everywhere and hides GitHub-only CI sett
     platform: 'gitcode', observeCi: true } }
   await mount()
   await click(zh['tab.source'])
-  expect(all('.dt-form > .dt-list > .dt-row .dt-row-name').map(title => title.textContent)).toEqual(['飞书', 'GitCode'])
+  expect(all('.dt-form > .dt-list > .dt-row .dt-row-name').map(title => title.textContent)).toEqual(['飞书', 'GitCode · @agent-bot'])
   await click(find(zh['tab.settings'], '.dt-status-head button'))
   const github = all('.dt-card')[1]!
-  expect(github.querySelector('.dt-card-title')?.textContent).toBe('GitCode')
-  expect(github.querySelector('[role="switch"]')?.getAttribute('aria-label')).toBe('运行来源：GitCode')
+  expect(github.querySelector('.dt-card-title')?.textContent).toBe('GitCode · @agent-bot')
+  expect(github.querySelector('[role="switch"]')?.getAttribute('aria-label')).toBe('运行来源：GitCode · @agent-bot')
   expect(github.querySelector('[role="tablist"][aria-label="代码平台"] [aria-selected="true"]')?.textContent).toBe('GitCode')
   expect(github.textContent).not.toContain('接收默认分支的 CI')
   expect(github.textContent).not.toContain('默认分支的 CI接收')

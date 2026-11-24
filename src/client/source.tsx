@@ -60,17 +60,19 @@ function SourceCard({ source }: { source: SourceView }) {
     onChange={next => draft.edit({ ...value, config: { ...value.config, [spec.key]: next } })} />
   const fields = source.fields.filter(spec => !spec.visibleWhen || value.config[spec.visibleWhen.key] === spec.visibleWhen.value)
   const advanced = fields.filter(spec => spec.advanced)
+  const title = localized(t, source.title)
+  const displayTitle = value.config.platform === 'gitcode' && source.account ? `${title} · @${source.account}` : title
   return <form id={`dt-source-${source.id}`} className="dt-card" onSubmit={event => { void draft.submit(event) }}>
     <Fields disabled={draft.busy}>
       <div className="dt-card-head">
         <div className="dt-row-main">
           <div className="dt-row-title">
-            <span className="dt-card-title">{localized(t, source.title)}</span>{description && <InfoTip text={description} />}
+            <span className="dt-card-title">{displayTitle}</span>{description && <InfoTip text={description} />}
             {!source.installed && <Tag tone="warning">{t('sourceNotInstalled')}</Tag>}
           </div>
         </div>
         {source.installed && <Switch checked={value.enabled} onChange={enabled => draft.edit({ ...value, enabled })}
-          label={t('sourceEnable', { name: localized(t, source.title) })} />}
+          label={t('sourceEnable', { name: displayTitle })} />}
       </div>
       {problem && <div className="dt-row-buttons">
         <p className="dt-error" role="status"><SetupMessage problem={problem} lead /></p><CheckSetupButton />
@@ -130,13 +132,15 @@ function SourceRow({ source }: { source: SourceStatusRow }) {
   const { problem, dropped } = source
   const { dot, label: state } = sourceMark(t, source.state)
   const { received, filtered, lastAt } = source.stats
+  const title = localized(t, source.title)
+  const displayTitle = source.account ? `${title} · @${source.account}` : title
   // Omit healthy parts and suppress per-part notes when a setup problem already explains why the Source is stopped.
   const notes = source.enabled && !problem && !setup?.problem ? source.health.filter(item => item.state === 'error'
     || item.state === 'paused') : []
   return <li className="dt-row">
     <Dot state={dot} label={state} />
     <div className="dt-row-main">
-      <div className="dt-row-title"><span className="dt-row-name">{localized(t, source.title)}</span><span className="dt-status-text"
+      <div className="dt-row-title"><span className="dt-row-name">{displayTitle}</span><span className="dt-status-text"
         data-state={dot}>{state}</span></div>
       <div className="dt-row-meta">
         {received > 0 && <LabelValue label={t('sourceReceivedLabel')}

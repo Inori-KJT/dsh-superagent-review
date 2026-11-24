@@ -152,7 +152,11 @@ export class Evals extends EnginePart {
     if (outcome.kind === 'accept' && evaluation.strength !== 'explicit' && !this.policy().admitsInferred(outcome.rules ?? [])) {
       throw new UserError('notExplicit')
     }
-    return this.decideEval(thread, evaluation, outcome)
+    // A batched Eval may contain triggers from more than one source. The trigger
+    // that the caller is deciding is the request that starts the Ticket, so its
+    // Channel must become the Ticket's origin for acknowledgements and results.
+    const selected = outcome.kind === 'accept' ? { ...evaluation, primary: triggerId } : evaluation
+    return this.decideEval(thread, selected, outcome)
   }
   /**
    * Queue a stored Trigger for a fresh Eval on its primary Thread and emit `trigger.requeued`; returns false while an Eval holds it.

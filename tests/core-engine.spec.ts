@@ -124,6 +124,21 @@ describe('eval', () => {
     expect(h.outbox).toEqual([{ id: key('ack', '1'), channel: trigger('1').channel, text: 'ok', kind: 'acknowledgement', ticketId: ticket.id }])
     expect(h.executor.start).toHaveBeenCalledOnce()
   })
+  it('uses the accepted trigger as the origin when one Eval contains multiple source channels', () => {
+    const h = harness()
+    const first = trigger('1', { channel: { source: 'chat', thread: 't1', address: { message: 'first' } } })
+    const second = trigger('2', { channel: { source: 'mail', thread: 'm1', address: { message: 'second' } } })
+    h.engine.receive(first); h.engine.receive(second); h.pump()
+    const candidate = h.requests[0]!
+    expect(candidate.triggers.map(item => item.id)).toEqual(['1', '2'])
+    const decision = h.engine.decide(second.id, { kind: 'accept', title: 'Fix', scope: 'small', reason: 'requested', acknowledgement: 'On it' })
+    const ticket = h.repo.tickets.get(decision.ticketId!)!
+    expect(ticket.origin).toEqual({ triggerId: second.id, triggerIds: ['1', '2'] })
+    expect(h.outbox.at(-1)).toMatchObject({ channel: second.channel, text: 'On it', kind: 'acknowledgement' })
+    h.engine.report(ticket.id, { state: 'ready', summary: 'Done' })
+    expect(h.engine.reply({ purpose: 'result', ticketId: ticket.id, text: 'Done' })).toMatchObject({ status: 'pending' })
+    expect(h.outbox.at(-1)).toMatchObject({ channel: second.channel, text: 'Done', kind: 'reply' })
+  })
   it('refuses to decide an eval that a later eval replaced, and decides the later one', async () => {
     const h = harness()
     h.engine.receive(trigger('1')); h.pump()

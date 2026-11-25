@@ -4,15 +4,19 @@ import { act } from 'react'
 import { expect, it } from 'vitest'
 import { en, zh } from '../src/client/locales.ts'
 import { usePanel, mount, remount, settle, all, find, tab, click, type, text, field } from './fixtures/panel.tsx'
-import { server } from './fixtures/panel-server.ts'
-import { groupBySource } from '../src/client/rows.tsx'
+import { acceptDecision, server } from './fixtures/panel-server.ts'
 
 usePanel()
 
-it('groups stage records by Source while retaining first-seen Source order', () => {
-  expect(groupBySource([{ source: 'feishu', id: 1 }, { source: 'github', id: 2 }, { source: 'feishu', id: 3 }], item => item.source))
-    .toEqual([{ source: 'feishu', items: [{ source: 'feishu', id: 1 }, { source: 'feishu', id: 3 }] },
-      { source: 'github', items: [{ source: 'github', id: 2 }] }])
+it('separates assessments for the same repository name on different platforms', async () => {
+  const decision = acceptDecision()
+  server.decisions = [decision,
+    { ...decision, id: 'd2', source: 'github', repository: { platform: 'gitcode', name: 'acme/widgets' } },
+    { ...decision, id: 'd3', source: 'github', repository: { platform: 'github', name: 'acme/widgets' } }]
+  await mount()
+  await click(zh['tab.eval'])
+  expect(all('.dt-source-group .dt-section-title').map(title => title.textContent))
+    .toEqual(['飞书1', 'GitCode · acme/widgets1', 'GitHub · acme/widgets1'])
 })
 
 it('opens the Decisions under Policy from the flow line with their reasons, Decisions that start work first, filterable by kind',

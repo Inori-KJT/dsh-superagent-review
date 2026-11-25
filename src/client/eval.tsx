@@ -32,8 +32,8 @@ export function EvalStatus({ filter, window, paused }: { filter: DecisionFilter;
       {window && <><span className="dt-filter-gap" /><Pill active onClick={() => show(filter, false)}>{t('lastDayOnly')}</Pill></>}
     </div>
     <LoadState error={error} loading={!data} />
-    {data && (data.items.length ? groupBySource(data.items, decision => decision.source).map(group => <SourceGroup key={group.source}
-      source={group.source} count={group.items.length}><ul className="dt-list">{group.items.map(decision => <DecisionLine key={decision.id}
+    {data && (data.items.length ? groupBySource(data.items).map(group => <SourceGroup key={group.key}
+      source={group.source} repository={group.repository} count={group.items.length}><ul className="dt-list">{group.items.map(decision => <DecisionLine key={decision.id}
         decision={decision} />)}</ul></SourceGroup>) : <Hint>{t('none')}</Hint>)}
     {data?.next_offset != null && <LoadMore onMore={() => setLimit(limit + 30)} />}
   </>

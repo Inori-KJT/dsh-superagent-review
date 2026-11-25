@@ -20,8 +20,8 @@ export function TriggerStatus({ filter }: { filter: ThreadFilter }) {
         onClick={() => go(value)}>{t(`threadFilter.${value}`)}</Pill>)}
     </div>
     <LoadState error={error} loading={!data} />
-    {data && (data.items.length ? groupBySource(data.items, thread => thread.source).map(group => <SourceGroup key={group.source}
-      source={group.source} count={group.items.length}><ul className="dt-list">{group.items.map(thread => <ThreadLine key={thread.key}
+    {data && (data.items.length ? groupBySource(data.items).map(group => <SourceGroup key={group.key}
+      source={group.source} repository={group.repository} count={group.items.length}><ul className="dt-list">{group.items.map(thread => <ThreadLine key={thread.key}
         thread={thread} />)}</ul></SourceGroup>)
       : <Hint>{t('threadsNone')}</Hint>)}
     {data?.next_offset != null && <LoadMore onMore={() => setLimit(limit + 20)} />}

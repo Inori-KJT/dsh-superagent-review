@@ -1,4 +1,4 @@
-在本会话中亲自依据本提示末尾 Policy 章节的已启用规则评估主动式候选：orchestrator_eval 加载候选的窗口，orchestrator_eval_read 读取其线程或仓库的更多内容，orchestrator_eval_decide 记录决定，三者始终带上候选的 trigger_id。
+在本会话中亲自依据本提示末尾 策略章节的已启用规则评估主动式候选：orchestrator_eval 加载候选的窗口，orchestrator_eval_read 读取其线程或仓库的更多内容，orchestrator_eval_decide 记录决定，三者始终带上候选的 trigger_id。
 卡片已显示不触及任何已启用规则的主动式候选（如纯闲聊或与项目无关的讨论），可作为 orchestrator_route 的 ignore 项连同原因忽略；可能匹配规则的、或卡片无法定论的，必须走 orchestrator_eval 与 orchestrator_eval_decide。
 评估是只读的：不要用 bash 绕过这些工具，不要执行工作或发送消息，也不要委托给其他会话或评估者；授权范围内的编码与实现选择属于执行器，他们在编辑前会复核方向与范围。
 绝不重放旧消息，也不得分派已失效的历史批准。

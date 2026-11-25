@@ -14,7 +14,7 @@ import { KV } from '../kv.ts'
 export const TEAM_SECTIONS = ['communication', 'scope', 'delivery'] as const
 export type TeamSection = typeof TEAM_SECTIONS[number]
 /** Markdown headings for each team section; fixed prompt sections refer to them by these exact names. */
-const TEAM_HEADINGS: Record<TeamSection, string> = { communication: 'Communication', scope: 'Ticket scope', delivery: 'Delivery requirements' }
+const TEAM_HEADINGS: Record<TeamSection, string> = { communication: '沟通', scope: '工单范围', delivery: '交付要求' }
 export const SKILL_NAME = /^[a-z][a-z0-9-]*$/
 /** Prefix prepended to skill names when registering them in DSH Sessions. */
 export const SKILL_PREFIX = 'dsh-superagent-'
@@ -41,8 +41,8 @@ export interface PromptVersion { revision: number; previousRevision: number | nu
   legacy?: { config: unknown } }
 export const defaultPrompts = (): PromptConfig => ({ ...teamDefaults, skills: {} })
 
-const ENVIRONMENT_HEADING = 'Execution environment (from this installation\'s settings; it takes precedence over any repository or account named elsewhere in these instructions; an empty value means that part is not configured here). The prepare command of a ticket directory reads the same variables:'
-const POLICY_HEAD = '## Policy\nPolicy version {version}; accept mode {mode}. The accept mode and the rules decide proactive candidates only: an explicit request is routed as dispatch says, in any mode and whatever the rules.'
+const ENVIRONMENT_HEADING = '执行环境以当前安装的设置为准，优先于其他指令中指定的仓库或账号。值为空表示对应项尚未配置。工单目录的准备命令读取相同的变量：'
+const POLICY_HEAD = '## 策略\n策略版本 {version}，接收模式 {mode}。接收模式和规则只用于判断主动候选。明确请求在任何模式和规则下都按分派章节处理。'
 type Role = 'orchestrator' | 'worker'
 /** A built-in part a team may override: the roles that read it, its text, and the placeholders a template's override keeps. */
 interface BuiltInPart { roles: readonly Role[]; text: string; placeholders?: readonly string[] }
@@ -55,18 +55,18 @@ let parts: Readonly<Record<PartKey, BuiltInPart>> | undefined
 export const builtInParts = (): Readonly<Record<PartKey, BuiltInPart>> => parts ??= {
   'runtime/shared': { roles: BOTH, text: sharedPrompt }, 'runtime/orchestrator': { roles: MAIN, text: masterPrompt },
   'runtime/worker': { roles: WORKER, text: workerPrompt },
-  'runtime/subscriptions': { roles: BOTH, text: `## subscriptions\n${guides.subscriptions}` },
-  'runtime/replies': { roles: BOTH, text: `## replies\n${guides.replies}` },
-  'runtime/dispatch': { roles: MAIN, text: `## dispatch\n${guides.dispatch}` }, 'runtime/work': { roles: WORKER, text: `## work\n${guides.work}` },
+  'runtime/subscriptions': { roles: BOTH, text: `## 订阅\n${guides.subscriptions}` },
+  'runtime/replies': { roles: BOTH, text: `## 回复\n${guides.replies}` },
+  'runtime/dispatch': { roles: MAIN, text: `## 分派\n${guides.dispatch}` }, 'runtime/work': { roles: WORKER, text: `## 执行\n${guides.work}` },
   'runtime/admission': { roles: MAIN, text: mainAdmissionPolicy },
   'runtime/handoff/orchestrator': { roles: MAIN, text: handoffPolicy('orchestrator') },
   'runtime/handoff/worker': { roles: WORKER, text: handoffPolicy('worker') },
   'runtime/environment': { roles: BOTH, text: `${ENVIRONMENT_HEADING}\n{variables}`, placeholders: ['{variables}'] },
-  'runtime/policy': { roles: MAIN, text: `${POLICY_HEAD} The enabled rules, by name and id:\n{rules}`, placeholders: ['{version}', '{mode}', '{rules}'] },
-  'runtime/policy/none': { roles: MAIN, text: `${POLICY_HEAD} No rule is enabled: a proactive candidate can only be ignored.`,
+  'runtime/policy': { roles: MAIN, text: `${POLICY_HEAD} 以下为已启用的规则，列出名称和 ID：\n{rules}`, placeholders: ['{version}', '{mode}', '{rules}'] },
+  'runtime/policy/none': { roles: MAIN, text: `${POLICY_HEAD} 未启用任何规则，只能忽略主动候选。`,
     placeholders: ['{version}', '{mode}'] },
-  'skill/feishu': { roles: BOTH, text: `${sourceSkills.feishu}\n\n## CLI usage\n${cliNotes}` },
-  'skill/github': { roles: BOTH, text: `${sourceSkills.github}\n\n## CLI usage\n${cliNotes}` },
+  'skill/feishu': { roles: BOTH, text: `${sourceSkills.feishu}\n\n## CLI 用法\n${cliNotes}` },
+  'skill/github': { roles: BOTH, text: `${sourceSkills.github}\n\n## CLI 用法\n${cliNotes}` },
   /* 工作台流水线技能只讲 pipeline_* 工具，没有 CLI 用法段落。 */
   'skill/pipeline': { roles: BOTH, text: sourceSkills.pipeline },
   'skill/evaltokens': { roles: BOTH, text: sourceSkills.evaltokens },
@@ -85,7 +85,7 @@ const fill = (template: string, values: Record<string, string>): string =>
 /** The execution environment part: its template with the variables, or, while setup waits, that it waits. */
 export function environmentSection(config: PromptConfig, variables: Variable[] | undefined): string {
   return variables ? fill(builtIn(config, 'runtime/environment'), { variables: environmentLines(variables) })
-    : 'Execution environment: dsh-superagent is waiting for setup; the management panel names what is missing.'
+    : '执行环境尚未就绪。请在管理面板查看 dsh-superagent 缺少的配置。'
 }
 /**
  * The main Session's Policy section: the Policy version and accept mode it judges proactive candidates by, and every enabled
@@ -98,9 +98,9 @@ export function policySection(settings: Settings, config: PromptConfig = default
   const part = rules.length ? 'runtime/policy' : 'runtime/policy/none'
   return { key: part, text: fill(builtIn(config, part), { version: policyVersion(settings), mode: settings.eval.mode, rules: rules.join('\n') }) }
 }
-const PIPELINE_HEADING = '## Pipeline verification (from this installation\'s settings; it takes precedence over any pipeline instruction elsewhere in these instructions)'
+const PIPELINE_HEADING = '## 流水线验证（以当前安装的设置为准，优先于其他章节的流水线指令）'
 /**
- * The worker prompt's Pipeline verification section: whether delivery verification with worktable pipelines is
+ * The worker prompt's pipeline verification section: whether delivery verification with worktable pipelines is
  * enabled at all, which pipeline a run uses when the source message does not name one, and which target nodes and
  * deploy strategy pipeline_run falls back to when the call omits them. It is generated from the pipeline settings
  * at each model request, and nothing in the worker prompt follows it, so a pipeline settings change leaves the rest
@@ -108,19 +108,19 @@ const PIPELINE_HEADING = '## Pipeline verification (from this installation\'s se
  */
 export function pipelineSection(pipeline: Settings['pipeline']): { key: 'runtime/pipeline'; text: string } {
   if (!pipeline.verification) {
-    return { key: 'runtime/pipeline', text: `${PIPELINE_HEADING}\nPipeline verification is disabled in this installation's settings: do not call pipeline tools, and report ready without a pipeline run.` }
+    return { key: 'runtime/pipeline', text: `${PIPELINE_HEADING}\n当前设置已关闭流水线验证。不要调用流水线工具，可以在未运行流水线的情况下报告 ready。` }
   }
-  const named = 'When the source message names a pipeline for verification (such as 流水线 <name> or pipeline <name>), run that one'
+  const named = '如果来源消息指定了验证流水线（例如「流水线 <name>」或「pipeline <name>」），就运行指定的流水线'
   const choice = pipeline.defaultPipeline
-    ? `${named}; otherwise run the configured default pipeline "${pipeline.defaultPipeline}" by calling pipeline_run without the pipeline argument (the argument names an id or the exact name from pipeline_list when the default does not apply).`
-    : `${named}; otherwise call pipeline_list and pass the id or exact name of the pipeline that matches the change.`
+    ? `${named}。否则调用 pipeline_run，省略 pipeline 参数以运行已配置的默认流水线「${pipeline.defaultPipeline}」。默认流水线不适用时，传入 pipeline_list 返回的流水线 ID 或准确名称。`
+    : `${named}。否则调用 pipeline_list，并传入与改动匹配的流水线 ID 或准确名称。`
   const defaults = [
-    pipeline.defaultEnvironments.length ? `pipeline_run without the environments argument targets the configured default nodes (${pipeline.defaultEnvironments.join(', ')})` : '',
-    pipeline.defaultStrategy ? `pipeline_run without the strategy argument uses the configured default deploy strategy "${pipeline.defaultStrategy}"` : '',
-  ].filter(Boolean).join('; ')
-  const tail = defaults ? ` Unless the source message asks for other targets, omit those arguments instead of repeating the defaults.` : ''
-  const scope = 'Inspect/save-only requests need no run. To verify a saved definition, run its id. For repository changes: '
-  return { key: 'runtime/pipeline', text: `${PIPELINE_HEADING}\n${scope}${choice}${defaults ? ` ${defaults}.${tail}` : ''}` }
+    pipeline.defaultEnvironments.length ? `调用 pipeline_run 时省略 environments 参数会使用已配置的默认节点（${pipeline.defaultEnvironments.join(', ')}）` : '',
+    pipeline.defaultStrategy ? `调用 pipeline_run 时省略 strategy 参数会使用已配置的默认部署策略「${pipeline.defaultStrategy}」` : '',
+  ].filter(Boolean).join('。')
+  const tail = defaults ? `除非来源消息要求其他目标，否则省略这些参数。` : ''
+  const scope = '仅查询或保存定义时无需运行流水线。验证已保存的定义时，按其 ID 运行。对于仓库改动，'
+  return { key: 'runtime/pipeline', text: `${PIPELINE_HEADING}\n${scope}${choice}${defaults ? `${defaults}。${tail}` : ''}` }
 }
 /**
  * Assemble a role's system prompt sections in order from fixed templates, team sections, the generated execution environment
@@ -167,7 +167,7 @@ export class Prompts {
     this.versions = new Versions(store, KV.prompts.revision, KV.prompts.version)
   }
   /** A role's prompt; the main Session's Policy section follows the settings as they are now, at each model request;
-   *  a worker's prompt ends with the Pipeline verification section of the same kind. */
+   *  a worker's prompt ends with the pipeline verification section of the same kind. */
   compose(config: PromptConfig, role: Role, variables = this.environment()): string {
     const pipeline = role === 'worker' ? pipelineSection(this.store.settings().pipeline) : undefined
     return composePrompt(config, role, environmentSection(config, variables), role === 'orchestrator' ? policySection(this.store.settings(), config) : undefined, pipeline)

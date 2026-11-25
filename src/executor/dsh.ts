@@ -91,23 +91,22 @@ export const sourceTrigger = (host: { store: Pick<Store, 'triggers'> }, ticket: 
  * rules (`strength === 'inferred'`), restricts authorization to small internal changes within the rule scope; returns `''` for explicit requests.
  */
 export function mandateInstructions(mandate: Pick<Mandate, 'strength'>): string {
-  return mandate.strength === 'inferred' ? 'This ticket has limited proactive authorization. Independently verify that it is a small change '
-    + 'internal to one module within the accepted rule scope. If it requires public-interface or behavior changes, new interaction, product '
-    + 'decisions or clarification, stop and report dropped; do not expand scope.' : ''
+  return mandate.strength === 'inferred' ? '此工单的主动执行授权有限。请独立确认改动范围属于已采用的规则，且仅涉及单个模块内部的小改动。'
+    + '若需要改动公开接口或行为、引入新交互、作出产品决策或请求澄清，请停止并报告 dropped，不要自行扩大范围。' : ''
 }
 /** Builds a newly accepted ticket's Execution metadata: its worktree name, workspace directory, and assignment text. */
 export function ticketExecution(ticket: Ticket, outcome: Extract<AssessmentOutcome, { kind: 'accept' }>, settings: Settings,
   stateDir: string): Execution {
   const name = ticketWorktreeName(outcome.name ?? '', ticket.id)
   const source = ticket.origin.triggerId
-  const note = outcome.note ? `\nRouting note (not the source request): ${outcome.note}` : ''
+  const note = outcome.note ? `\n分派备注（辅助理解来源请求）：${outcome.note}` : ''
   const ruleIds = ticket.mandate.basis.rules
   const rules = settings.policy.rules.filter(rule => ruleIds?.includes(rule.id))
     .map(rule => `\n- ${rule.name} (${rule.id}): ${rule.instruction}`).join('')
-  const precedence = rules ? `\nMatched rules; their procedure and communication instructions take precedence over the default acknowledgement and messaging policy for this ticket:${rules}` : ''
+  const precedence = rules ? `\n本工单匹配以下规则。其流程和沟通要求优先于默认的确认与消息策略：${rules}` : ''
   // The origin trigger is delivered alongside the assignment, so `assignment` omits the trigger text.
   const assignment = ticket.mandate.strength === 'inferred' && ruleIds
-    ? `Proactively accepted under ${ruleIds.join(', ')}. Scope: ${outcome.scope}.${precedence}${note}`
+    ? `依据规则 ${ruleIds.join(', ')} 主动接收。范围：${outcome.scope}。${precedence}${note}`
     : note.trim()
   return { name, directory: join(executionRoot(settings, stateDir), name), assignment, agent: settings.executor.agent }
 }
@@ -131,22 +130,19 @@ export const batchLine = (trigger: Trigger) => ({ trigger_id: trigger.id, from: 
 /** Returns the other triggers in a ticket's origin batch (excluding the primary `origin.triggerId`), oldest first. */
 export const batchOf = (host: { store: Pick<Store, 'triggers'> }, ticket: Ticket): Trigger[] => ticket.origin.triggerIds
   .filter(id => id !== ticket.origin.triggerId).flatMap(id => host.store.triggers.get(id) ?? [])
-const RESUMED = 'This ticket ended earlier and the message that follows, on its thread, resumed it under the same mandate. If it asks for '
-  + 'more within the original scope, inspect the worktree, git history and PR state and continue; if it asks for work beyond that scope or '
-  + 'for another ticket, hand it back with orchestrator_trigger_handback and report dropped; if it needs nothing, such as thanks, '
-  + 'report dropped without a message. Report ready when the follow-up is done. Do not repeat completed work.'
-const RETRIED = 'A person retried this ticket. Continue the assignment from the current worktree, git history and PR state.'
+const RESUMED = '本工单此前已结束，以下线程消息以相同授权恢复了它。若请求属于原范围，请检查工作树、Git 历史和 PR 状态后继续。'
+  + '若请求超出范围或属于另一个工单，用 orchestrator_trigger_handback 交回并报告 dropped。若无需处理（例如致谢），直接报告 dropped，无需发送消息。'
+  + '完成跟进后报告 ready。不要重复已完成的工作。'
+export const RETRIED = '有人重试了本工单。请根据当前工作树、Git 历史和 PR 状态继续执行。'
 /** Formats a policy-change input for the worker; inputs recorded before `effect` existed fall back to a general notice. */
 function policyMessage(effect?: PolicyEffect): string {
-  if (!effect) return 'Policy change: the access or admission rules changed. Check that the remaining work stays within the assignment.'
-  return ['Policy change:',
+  if (!effect) return '策略变更。访问或准入规则已变化，请确认剩余工作仍在工单范围内。'
+  return ['策略变更：',
     ...(effect.rules ?? []).map(rule => rule.change === 'disabled'
-      ? `Rule ${rule.name} (${rule.id}), which this ticket was accepted under, no longer applies: finish only a change within it, or report dropped.`
-      : `Rule ${rule.name} (${rule.id}), which this ticket was accepted under, changed. Keep the remaining work within it as it reads now: ${rule.instruction}`),
-    ...effect.proactive === false ? ['Work inferred from a rule is no longer accepted, as the accept mode is no longer auto: finish only '
-      + 'what is in progress within the assignment, or report dropped, and take on nothing new.'] : [],
-    ...effect.requesterAllowed === false ? [`The sender this ticket is for, ${effect.requester ? `${effect.requester.id} on ${effect.requester.source}` : 'who '
-      + 'asked for it'}, may no longer start work here: finish the assignment within its scope, and take no new requests from them on it.`] : []].join('\n')
+      ? `本工单依据的规则 ${rule.name}（${rule.id}）已停用。只完成原规则范围内的改动，或报告 dropped。`
+      : `本工单依据的规则 ${rule.name}（${rule.id}）已变更。剩余工作须遵循更新后的规则：${rule.instruction}`),
+    ...effect.proactive === false ? ['接收模式已退出 auto，不再接收由规则推断的工作。只完成工单内已开始的工作，或报告 dropped，不要接手新工作。'] : [],
+    ...effect.requesterAllowed === false ? [`发起人${effect.requester ? ` ${effect.requester.id}（${effect.requester.source}）` : ''}已无权在此发起工作。请在范围内完成当前任务，勿接收其对此工单的新请求。`] : []].join('\n')
 }
 /** Resource path under which a worker session reads the full text of a ticket input. */
 export const inputResource = (ticketId: string, inputId: string): string => `ticket/${ticketId}/input/${key(inputId)}`
@@ -568,7 +564,7 @@ export class DshExecutor implements Executor {
   /** Schedules a worker turn retry with exponential backoff after a transient provider or network error. */
   private resumeAfter(ticketId: string, assignmentId: string, error: unknown): void {
     const tries = this.transient.get(assignmentId)!
-    const text = `Your last turn failed for a passing reason (${String(error).slice(0, 200)}). Continue the assignment where it stopped.`
+    const text = `上一轮因暂时性故障失败（${String(error).slice(0, 200)}）。请从中断处继续执行。`
     this.resuming.add(assignmentId)
     const go = () => {
       if (this.host.closing()) return

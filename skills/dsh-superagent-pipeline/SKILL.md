@@ -1,6 +1,6 @@
 ---
 name: dsh-superagent-pipeline
-description: Use tokens-worktable pipelines from Superagent to find or create definitions, submit runs, inspect status, and read live or archived stage logs.
+description: 通过工作台流水线查找或创建定义、提交运行、查看状态及读取实时或归档阶段日志。
 ---
 
 工作台流水线指 tokens-worktable 的「流水线」项目页。创建请求的交付物是工作台中保存的定义及其 id/name；只有请求同时要求改仓库代码时才需要代码 PR。

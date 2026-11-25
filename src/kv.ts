@@ -21,6 +21,8 @@ export function family<V, A extends unknown[] = [string]>(prefix: string, format
 }
 
 export const KV = {
+  workerModel: family<string>('review-worker-model:'),
+  workflow: family<import('./review-workflow.ts').ReviewWorkflow>('pr-workflow:'),
   review: { replay: family<ReplayResult>('review-replay:'), pulls: family<ObservedPull>('review-pull:'), runs: family<VerificationEvidence>('review-run:'), samples: family<SampleRecord>('review-sample:') },
   /** Store: current database schema version. */
   store: { schema: record<number>('schema') },

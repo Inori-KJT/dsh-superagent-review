@@ -78,9 +78,9 @@ export function ExecutionSettings() {
   const { blocks, environment, sources } = useSettings().settings
   // Keep raw user text (such as separators between blocked commands) in the draft and parse only on save.
   const executor = blocks.executor.value
-  const saved = { ...executor, maxWorkers: String(executor.maxWorkers), blockedCommands: executor.blockedCommands.join(' ') }
+  const saved = { ...executor, maxWorkers: String(executor.maxWorkers), reviewApprovers: (executor.reviewApprovers ?? []).join(' '), blockedCommands: executor.blockedCommands.join(' ') }
   const draft = useBlockDraft('executor', saved, blocks.executor.revision,
-    value => ({ ...value, maxWorkers: numberOf(value.maxWorkers), blockedCommands: value.blockedCommands.split(/[\s,]+/).filter(Boolean) }))
+    value => ({ ...value, reviewApprovers: !value.reviewApprovers.trim() ? undefined : value.reviewApprovers.split(/[\s,]+/).filter(Boolean), maxWorkers: numberOf(value.maxWorkers), blockedCommands: value.blockedCommands.split(/[\s,]+/).filter(Boolean) }))
   const value = draft.value
   const edit = (next: Partial<typeof value>) => draft.edit({ ...value, ...next })
   const prepare = useRef<HTMLTextAreaElement>(null)
@@ -113,6 +113,13 @@ export function ExecutionSettings() {
               <Input className="dt-mono" value={value.agentModel} placeholder={t('executorAgentModelEmpty')} spellCheck={false}
                 maxLength={200} onChange={event => edit({ agentModel: event.target.value })} />
             </Field>}
+          <Section title={t('reviewWorkflowModel')} hint={t('reviewWorkflowHint')}>
+            <ModelField id="dt-review-model" value={value.reviewer ?? null} onChange={model => edit({ reviewer: model ?? undefined })}/>
+            {value.reviewer && <Section title={t('reviewAlternateModel')}><ModelField id="dt-review-alternate" value={value.alternateReviewer ?? null}
+              onChange={model=>edit({alternateReviewer:model ?? undefined})}/></Section>}
+            <Field label={t('reviewWorkflowApprovers')}><Input value={value.reviewApprovers}
+              onChange={event => edit({ reviewApprovers: event.target.value })}/></Field>
+          </Section>
           {value.agent !== 'dsh' && <>
             <Field label={t('executorProxy')} hint={t('executorProxyHint')}>
               <SegmentedControl label={t('executorProxy')} value={value.proxy.mode}

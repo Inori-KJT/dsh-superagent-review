@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { reviewMetrics, type ReviewRow, type ReviewSample, type FindingVerdict, type Verdict } from '../review-operations.ts'
+import { operatingSample as sampleOf, reviewMetrics, type ReviewRow, type ReviewSample, type FindingVerdict, type Verdict } from '../review-operations.ts'
 import { usePoll } from './api.ts'
 import { useAction, usePanel } from './provider.tsx'
 import { Button } from './controls.tsx'
@@ -9,7 +9,6 @@ import type { DshSuperagentKey } from './locales.ts'
 const numberFields = ['minutes', 'waitMinutes', 'valid', 'dismissed', 'pending', 'rounds', 'costUsd'] as const
 const booleanFields = ['fixed', 'escalated', 'falseGreen', 'regression', 'rollback', 'incident'] as const
 const key = (field: string) => ('review.' + field) as DshSuperagentKey
-const sampleOf = (r: ReviewRow) => (r.assessment?.head === r.head ? r.assessment?.sample : undefined)
 const day = 86400000
 const dateOf = (r: ReviewRow) => r.closedAt ?? r.openedAt
 const repo = (r: ReviewRow) => new URL(r.url).host + '/' + new URL(r.url).pathname.split('/').slice(1, 3).join('/')
@@ -35,7 +34,7 @@ function SampleForm({ row, close, refresh }: { row: ReviewRow; close: () => void
   const { t, call } = usePanel()
   // Pin the revision and head the editor opened on, even when polling updates the underlying row.
   const [original] = useState(row)
-  const sample = sampleOf(original) ?? {}
+  const sample = (original.assessment?.head === original.head ? original.assessment?.sample : undefined) ?? {}
   const [findings, setFindings] = useState<FindingVerdict[]>(sample.findings ?? [])
   function changeFinding(index: number, change: Partial<FindingVerdict>) {
     setFindings((current) => current.map((item, i) => (i === index ? { ...item, ...change } : item)))
@@ -253,6 +252,7 @@ export function ReviewPage() {
     [filters, setFilters] = useState<Record<string, string>>({})
   const [detail, setDetail] = useState('all'),
     [edit, setEdit] = useState('')
+  const retry = useAction(async (id:string,challenge:string) => { await call('POST review-operations/:id/retry-pipeline',{id,body:{challenge}}); await reload() })
   const [pilotStart, setPilotStart] = useState('')
   const [limit, setLimit] = useState(30)
   const now = Date.now()
@@ -596,6 +596,18 @@ export function ReviewPage() {
                     ))}
                   </ul>
                 )}
+                {r.workflow && <section>
+                  <strong>{t('reviewWorkflow')} · {t(r.workflow.phase === 'manual' ? 'reviewNeedsManual' : r.workflow.phase === 'approval' && !r.workflow.required ? 'reviewNeedsCi' : key(r.workflow.phase))}</strong>
+                  <p>{r.workflow.model.provider} / {r.workflow.model.model} · {r.workflow.approvals.length}/{r.workflow.required} {t(key('signoffs'))}</p>
+                  {r.workflow.lastError && <p className="dt-error">{r.workflow.lastError}</p>}
+                  {r.workflow.pipeline && <p>{r.workflow.pipeline.id} · {r.workflow.pipeline.state} · {r.workflow.pipeline.runId}</p>}
+                  {r.workflow.pipeline && ['failed','submitting'].includes(r.workflow.pipeline.state) && <Button disabled={retry.busy}
+                    onClick={()=>void retry.run(r.workflow!.ticketId,r.workflow!.challenge)}>{t('reviewRetryPipeline')}</Button>}
+                  <pre style={{whiteSpace:'pre-wrap'}}>{r.workflow.reason}</pre>
+                  {r.workflow.rounds.map((round,i)=><details key={i}><summary>{round.head} · {round.at} · {round.findings.length} {t(key('blocking'))}</summary>
+                    <p>{round.checks.join(' · ')}</p>{round.findings.map((f,j)=><p key={j}>{f.file}:{f.line} · {f.problem} · {f.consequence}</p>)}</details>)}
+                  {r.workflow.approvals.map(a=><p key={a.login}>{a.login} · {a.evidence}</p>)}
+                </section>}
                 {r.assessment && (
                   <>
                     <p>

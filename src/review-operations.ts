@@ -48,6 +48,7 @@ export interface SampleRecord {
   sample: ReviewSample
 }
 export interface ReviewRow extends ObservedPull {
+  workflow?: import('./review-workflow.ts').ReviewWorkflow
   ticketId?: string
   runs: VerificationEvidence[]
   replays?: ReplayResult[]
@@ -65,9 +66,21 @@ export interface ReplayResult {
   cleanBlocked?: boolean
   evidence: string
 }
+/** Workflow facts for the current head, supplemented by human-only verdicts, effort and costs. */
+export function operatingSample(row: ReviewRow): ReviewSample | undefined {
+  const manual = row.assessment?.head === row.head ? row.assessment?.sample : undefined
+  const flow = row.workflow
+  const last = flow?.rounds.at(-1)
+  if (!flow || flow.head !== row.head || !last || last.head !== row.head || last.base !== flow.base) return manual
+  const wait = flow.approvalAt && flow.readyAt ? (Date.parse(flow.readyAt)-Date.parse(flow.approvalAt))/60000 : undefined
+  return { ...manual, ...(flow.authorModel && { authorModel: flow.authorModel }), reviewerModel: flow.model.model,
+    risk: last.risk === 'ordinary' ? 'medium' : last.risk, rounds:flow.repairs,
+    fixed:last.checks.length>0 && !last.findings.length, escalated:flow.rounds.some(r=>!r.checks.length) || flow.phase==='manual' || (flow.repairs>=3 && last.findings.length>0),
+    ...(wait !== undefined && {waitMinutes:Math.max(0,wait)}) }
+}
 /** Sample-only aggregates carry their own denominators. The post-merge cohort uses a fixed seven-day follow-up. */
 export function reviewMetrics(rows: ReviewRow[], now: number) {
-  const current = (r: ReviewRow) => (r.assessment?.head === r.head ? r.assessment?.sample : undefined)
+  const current = operatingSample
   const merged = rows.filter((r) => r.state === 'merged')
   const mature = merged.filter((r) => r.closedAt && Date.parse(r.closedAt) <= now - 7 * 86400000)
   const samples = rows.flatMap((r) => current(r) ?? [])

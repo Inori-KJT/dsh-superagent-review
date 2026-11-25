@@ -77,7 +77,9 @@ export function commentTrigger(comment: GithubComment, ref: PullRef, kind: 'conv
   const version = comment.updated_at ?? comment.submitted_at ?? ''
   const id = key('github-comment', comment.html_url || ref.replyUrl || `github:${ref.number}`, String(comment.id), version)
   return { id, source: SOURCE, threads: [{ source: SOURCE, id: String(ref.number) }], ...author(comment.user, agent), at,
-    text: commentText(comment, kind),
+    // The review gate reads signed evidence directly from the PR. It is not a new work request.
+    text: kind === 'conversation' && /^\s*\/review-approve [0-9a-f]{40}(?:[0-9a-f]{24})? [0-9a-f-]{36}\s/i.test(comment.body ?? '')
+      ? '' : commentText(comment, kind),
     ...(mentions(comment.body ?? '', agent) ? { addressed: 'mention' as const } : {}),
     // GitCode comments may omit html_url. Keep the parent PR URL so replies
     // still select the merge-request comments endpoint in that case.

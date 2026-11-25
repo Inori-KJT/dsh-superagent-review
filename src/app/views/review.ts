@@ -87,6 +87,10 @@ export function reviewRows(store: Store): ReviewRow[] {
     row.ticketId = String(follow.id)
     rows.set(url, row)
   }
+  for (const workflow of records<import('../../review-workflow.ts').ReviewWorkflow>(KV.workflow.prefix)) {
+    const row = rows.get(workflow.url)
+    if (row && (!row.workflow || row.ticketId === workflow.ticketId)) row.workflow = workflow
+  }
   for (const run of records<VerificationEvidence>(KV.review.runs.prefix)) rows.get(run.url)?.runs.push(run)
   for (const replay of records<ReplayResult>(KV.review.replay.prefix)) {
     const row = rows.get(replay.url)

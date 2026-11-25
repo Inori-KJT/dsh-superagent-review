@@ -5,18 +5,28 @@ import { key, liveTicket, type Follow, type OutboundMessage, type ThreadFact, ty
 import type { Deployment, RepositoryPlatform } from '../deployment.ts'
 import { sameName } from '../infra/text.ts'
 import type { SourceContext } from './host.ts'
-import { githubPage, SOURCE, UserSchema } from './github-trigger.ts'
+import { githubPage, githubRepository, SOURCE, UserSchema } from './github-trigger.ts'
 
 const PullSchema = z.looseObject({
-  title: z.string().optional(), state: z.string(), html_url: z.string(), user: UserSchema,
+  title: z.string().optional(), draft: z.boolean().optional(), state: z.string(), html_url: z.string(), user: UserSchema,
   additions: z.number().optional(), deletions: z.number().optional(), body: z.string().nullish(), created_at: z.string().optional(),
   merged: z.boolean().optional(), merged_at: z.string().nullish(), closed_at: z.string().nullish(), auto_merge: z.unknown().optional(),
+  base: z.looseObject({ sha: z.string().nullish(), ref: z.string().optional() }).nullish(),
   head: z.looseObject({ sha: z.string(), ref: z.string(), repo: z.looseObject({ full_name: z.string() }).nullish() }),
 })
 export type Pull = z.infer<typeof PullSchema> & { number: number }
+// Bind PR reads and sign-offs to the repository named in the ticket, including secondary monitored repositories.
+export function pullContext(source: SourceContext, url?: string): SourceContext {
+  const repository = url && githubRepository(url)
+  if (!repository || sameName(repository, source.commands.repository)) return source
+  const config = source.config<{ repositories?: string[] }>(SOURCE)
+  if (!config?.repositories?.some(repo => sameName(repo, repository))) throw new Error('The PR repository is no longer configured.')
+  const commands = source.commandsFor?.(repository) ?? source.commands.forRepository(repository)
+  return { ...source, commands, deployment: commands.deployment }
+}
 export const readPull = async (ctx: SourceContext, number: number, signal?: AbortSignal): Promise<Pull> =>
   ({ ...await ctx.commands.withSignal(signal).api(PullSchema, `pulls/${number}`), number })
-function recordObservedPull(ctx: SourceContext, pr: Pull): void {
+export function recordObservedPull(ctx: SourceContext, pr: Pull): void {
   const state = pr.merged || pr.merged_at || pr.state === 'merged' ? 'merged' : pr.state === 'closed' ? 'closed' : 'open'
   recordPull(ctx, pr.html_url, { head: pr.head.sha, state, title: pr.title,
     ...(pr.created_at && { openedAt: pr.created_at }), closedAt: pr.merged_at ?? pr.closed_at ?? undefined,

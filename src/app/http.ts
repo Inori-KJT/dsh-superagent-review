@@ -31,6 +31,7 @@ import { executorLoad, ticketDetail, ticketList } from './views/tickets.ts'
 import { UpdateError, type PluginUpdater } from './updates.ts'
 
 export interface HttpHost {
+  readonly reviews: Pick<import('./pr-workflow.ts').PrWorkflow,'retryPipeline'>
   readonly store: Store
   /** Feishu message links resolved since startup, used by search to match AppLink URLs. */
   readonly sourceLinks: Pick<TextCache, 'entries'>
@@ -171,6 +172,11 @@ function routes(runtime: HttpHost): Routes {
   const promptBody = (input: { body: (maxBytes?: number) => Promise<unknown> }) => input.body(4 * runtime.machine.promptMaxChars.get() + 4096)
   return {
     'GET state': () => stateView(runtime),
+    'POST review-operations/:id/retry-pipeline': async ({params,body}) => {
+      const {challenge}=z.object({challenge:z.string().uuid()}).parse(await body())
+      try { runtime.reviews.retryPipeline(params.id,challenge) } catch(error) {throw new SettingsConflict(String(error))}
+      return {ok:true}
+    },
     'GET review-operations': () => reviewRows(store),
     'PUT review-operations/replay': async ({ body }) => saveReviewReplay(store, await body()),
     'PUT review-operations/sample': async ({ body }) => saveReviewSample(store, await body()),

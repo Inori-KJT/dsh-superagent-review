@@ -48,6 +48,8 @@ import { sourceContextOf, type SourceContextDeps } from './source-context.ts'
 import type { ResourceHost } from './resources.ts'
 import { mainTools, type MainToolsHost } from './tools/main.ts'
 import { executorTools, type ExecutorToolsHost } from './tools/executor.ts'
+import { PrWorkflow } from './pr-workflow.ts'
+import { reviewCandidate, modelCall } from './pr-reviewer.ts'
 import { PipelineClient } from './tools/pipeline.ts'
 import { ImagesClient } from './tools/images.ts'
 import { PluginUpdater, updateLocations } from './updates.ts'
@@ -78,6 +80,7 @@ export class Runtime extends Service implements SourceHost {
   readonly outbox: Outbox
   readonly engine: Engine
   readonly passes: Passes
+  readonly reviews: PrWorkflow
   readonly updates: PluginUpdater
   readonly ready: Promise<void>
   private readonly board = new HealthBoard()
@@ -151,7 +154,7 @@ export class Runtime extends Service implements SourceHost {
       this.assessor = new MasterAssessor({ get engine() { return runtime.engine }, commands, get deployment() { return setup.deployment }, effects,
         settings: () => store.settings(), paused: () => this.paused(), threadContext: trigger => sources.threadContext(trigger),
         deliver: (id, text) => sessions.prompt(masterId, id, text, 'steer'), candidateCard: candidate => candidateCard(links, candidate) })
-      const outbox = this.outbox = new Outbox({ store, effects, sources, commands, paused: () => this.paused() })
+      const outbox = this.outbox = new Outbox({ store, effects, sources, commands, canSendReview:(id,stamp)=>this.reviews.canSend(id,stamp), paused: () => this.paused() })
       const { assessor, executor } = this
       const policy = () => settingsPolicy(store.settings(), sources)
       const engine = this.engine = new Engine({ repo: store, scope: sources, policy, assessor, executor,
@@ -173,7 +176,7 @@ export class Runtime extends Service implements SourceHost {
         } })
       // Update the `evals` health entry on every pass if an evaluation failed as unavailable within the last hour.
       const evals = board.claim('evals', { state: 'ready', detail: 'No unavailable Eval in the last hour' })
-      const evaluateDue = () => { engine.evaluateDue(); evals.set(evalsHealth(store)) }
+      const evaluateDue = () => { engine.evaluateDue(); this.reviews.kick(); evals.set(evalsHealth(store)) }
       const passes = this.passes = new Passes({ engine: { receive: trigger => engine.receive(trigger), evaluateDue }, effects,
         health: this.runtimeHealth, lifetime: this.lifetime, configured: () => setup.configured(), closing: () => this.closing() })
       const pipeline = new PipelineClient(ctx, () => store.settings())
@@ -182,7 +185,17 @@ export class Runtime extends Service implements SourceHost {
         get setupProblem() { return setup.problem }, get feishuProblem() { return setup.feishuProblem }, receive: trigger => passes.receive(trigger),
         // One pipeline client serves worker tools, management routes, and the Source's automatic PR verification alike.
         pipeline: { config: () => store.settings().pipeline, run: (id, body) => pipeline.run(id, body), status: id => pipeline.status(id), share: id => pipeline.share(id) } }
-      this.toolHost = { context: ctx, engine, store, prompts, sessions, settings: this.settings, assessor, resources,
+      this.reviews = new PrWorkflow({store,engine,signal:this.lifetime,paused:()=>this.paused(), source:()=>runtime.context({kind:'github',health:['github']}),
+        warn:error=>ctx.logger.warn('PR review queue: %s',error),relay:(id,text)=>sessions.relay(id,text),
+        authorModel:ticket=>ticket.execution?.agent && ticket.execution.agent!=='dsh' ? store.get(KV.workerModel(ticket.id))
+          : ctx.agents.get(workerSessionId(ticket.id) as SessionId)?.session.requestHeader()?.config.model,
+        review:(job,ticket,source,signal)=>{
+          if (!ticket.execution?.directory) throw new Error('Review requires the ticket checkout.')
+          const intent=JSON.stringify({ticket:ticket.title,request:store.triggers.get(ticket.origin.triggerId)?.text?.slice(0,16000),assignment:ticket.execution.assignment,verification:job.summary})
+          return reviewCandidate(source.commands.withSignal(signal),ticket.execution.directory,job.base,job.head,intent,
+            job.rounds.at(-1)?.checks.length ? job.rounds.at(-1) : undefined,modelCall(ctx,job.model,signal))
+        }})
+      this.toolHost = { review:this.reviews, context: ctx, engine, store, prompts, sessions, settings: this.settings, assessor, resources,
         get github() { return runtime.context({ kind: 'github', health: ['github'] }) },
         pipeline, images: new ImagesClient(() => store.settings()),
         pipelineDefaults: () => store.settings().pipeline,
@@ -250,7 +263,7 @@ export class Runtime extends Service implements SourceHost {
   private httpHost(): HttpHost {
     const runtime = this
     const { store, sources, prompts, sessions, settings, engine, executor, health, machine, masterId, ready, sourceLinks, setup, passes, updates } = this
-    return { store, sources, prompts, sessions, settings, engine, executor, health, machine, masterId, ready, sourceLinks, updates,
+    return { store, sources, prompts, sessions, settings, engine, executor, health, machine, masterId, ready, sourceLinks, updates, reviews:this.reviews,
       get deployment() { return setup.deployment },
       get setupProblem() { return setup.problem }, get feishuProblem() { return setup.feishuProblem },
       configured: () => setup.configured(), links: () => runtime.links(), ticketEnvironment: ticket => runtime.ticketEnvironment(ticket),
@@ -268,7 +281,7 @@ export class Runtime extends Service implements SourceHost {
         .map(ticket => workerSessionId(ticket.id))]
       const agents = ids.map(id => this.ctx.agents.get(id as SessionId)).filter((agent): agent is Agent => agent !== undefined)
       for (const agent of agents) agent.cancel({ kind: 'user' }, { keepInbox: true })
-      await Promise.allSettled([passes, this.effects.drain(), ...agents.map(agent => agent.whenIdle())])
+      await Promise.allSettled([passes, this.reviews.idle(), this.effects.drain(), ...agents.map(agent => agent.whenIdle())])
       // The workers' jobs and subagents stop too: their ends would start worker turns without the tool limits released below.
       await this.executor.shutdown()
       this.executor.dispose()

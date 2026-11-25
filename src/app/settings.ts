@@ -21,7 +21,7 @@ import { KV } from '../kv.ts'
 export class SettingsConflict extends Error {}
 const now = (): string => new Date().toISOString()
 /** Executor settings that control shell execution paths, prepare commands, and command shims. */
-const environment = ({ executor }: SettingsValue) => JSON.stringify([executor.agent, executor.proxy, executor.directory, executor.prepare, executor.blockedCommands])
+const environment = ({ executor }: SettingsValue) => JSON.stringify([executor.agent, executor.proxy, executor.directory, executor.prepare, executor.blockedCommands, executor.reviewer, executor.alternateReviewer, executor.reviewApprovers ?? []])
 
 /** Schema parser, settings merger, and non-panel origin guard for one settings block kind. */
 interface Block {
@@ -168,6 +168,15 @@ export class Settings {
     const candidate = rules.merge(current, parsed, id)
     const model = block === 'eval' ? candidate.eval.model : block === 'executor' ? candidate.executor.model : null
     const previous = block === 'eval' ? current.eval.model : block === 'executor' ? current.executor.model : null
+    if (block === 'executor') {
+      for (const role of ['reviewer', 'alternateReviewer'] as const) {
+        const reviewer = candidate.executor[role]
+        if (reviewer && JSON.stringify(reviewer) !== JSON.stringify(current.executor[role])) {
+          try { await resolveRoleModel(this.host.context, reviewer) }
+          catch (error) { throw new UserError('modelUnavailable', { block, error: error instanceof Error ? error.message : String(error) }) }
+        }
+      }
+    }
     if (model && JSON.stringify(model) !== JSON.stringify(previous)) {
       try { await resolveRoleModel(this.host.context, model) }
       catch (error) { throw new UserError('modelUnavailable', { block, error: error instanceof Error ? error.message : String(error) }) }

@@ -301,6 +301,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/policy.ts` | The Policy: the settings schemas by block, the Policy version, the gate and Mandate revalidation |
 | `src/admission.ts` | The admission table's values, each cell's options and defaults, shared with the panel |
 | `src/limits.ts` | The limits of the values a person sets, which the settings schemas check and the panel's fields offer |
+| `src/review-workflow.ts` | Durable PR candidate, round, evidence and sign-off types |
 | `src/review-operations.ts` | Review evidence types and cohort metrics with explicit denominators |
 | `src/kv.ts` | `KV`: every family of `kv` records with its key, its value's type and its owner, and the `Key` and `Family` types the Store and `SourceContext.state` take |
 | `src/client/external-transcript.tsx` | Visible Chat rows for persisted and live Codex / Claude Code executor notices, with expandable diagnostics |
@@ -361,6 +362,8 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/app/views/threads.ts` | The Thread lists, a Thread's timeline, the search and the Decision list |
 | `src/app/views/sources.ts` | The Source status: each Source instance's state, its last day's counts, and what it filtered and dropped in that day |
 | `src/app/views/settings.ts` | The settings page's view: each block with its revision, each Source's settings with its kind's form, and the execution environment |
+| `src/app/pr-workflow.ts` | Durable independent review queue, repair handoff, pipeline verification and signed delivery gate |
+| `src/app/pr-reviewer.ts` | Tool-free review and verification of immutable Git object diffs |
 | `src/app/views/review.ts` | PR projections, human samples and labelled replay writes |
 | `src/app/views/overview.ts` | The overview: Tickets that need a person, problems, the last day's flow and the Executor's load |
 | `src/executor/dsh.ts` | The DshExecutor, `WorkerSlots`, `ticketExecution`, `inputMessage` and `mandateInstructions` |
@@ -430,6 +433,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/policy.spec.ts` | Source scope, the gate, the admission table, Mandate revalidation, the Policy version, settings migrations and assessment outcomes |
 | `tests/registry.spec.ts` | `SourceRegistry`: instances, validation, Policy parts, Channels and Thread context |
 | `tests/sources.spec.ts` | The Feishu and GitHub Sources on a `SourceContext`: translation, polls and read positions, the pull request rules, health |
+| `tests/pr-workflow.spec.ts` | Worker handoff, fix rounds, stale commits and signed release through the management runtime |
 | `tests/review-operations.spec.ts` | Persistence, replay isolation, revision conflicts and cohort arithmetic |
 | `tests/github-pr-verify.spec.ts` | Automatic PR verification: the first-round baseline, submission bodies and exclusions, reservation and unavailability handling, retries, result comments (success, failure, still-running, missing), aborts and restart re-attach, and the polling-round integration |
 | `tests/commands.spec.ts` | CLI calls as the deployment's accounts, the Channels' answers, and repository-scoped GitHub calls |

@@ -49,6 +49,16 @@ it('filters the Thread list by activity, and unsubscribes from a Thread page aft
   expect(server.requests.some(request => request.path === 'threads/feishu:oc_1:om_root/unsubscribe')).toBe(true)
 })
 
+it('groups Threads by Source without changing their order within a Source', async () => {
+  server.threads = [threadSummary(), threadSummary({ key: 'github:42', source: 'github', title: '#42 Fix login' }),
+    threadSummary({ key: 'feishu:oc_2:om_2', source: 'feishu', title: '另一个群' })]
+  await mount()
+  await click(zh['tab.trigger'])
+  expect(all('.dt-source-group').map(group => group.dataset.source)).toEqual(['feishu', 'github'])
+  expect(all('.dt-source-group .dt-section-title').map(title => title.textContent)).toEqual(['飞书2', 'GitHub1'])
+  expect(all('.dt-source-group .dt-open').map(button => button.textContent)).toEqual(['这个文案好奇怪', '另一个群', '#42 Fix login'])
+})
+
 it('folds consecutive automated messages from one sender on a Thread, showing the newest with its text', async () => {
   const bot = (id: string, at: string) => trigger(id, at, { actor: { source: 'github', id: '' }, human: false,
     text: `CI of PR #42 at abc1234: 3 checks, 0 failed, ${id === 'b3' ? 0 : 1} running.`, preview: `CI ${id}` })

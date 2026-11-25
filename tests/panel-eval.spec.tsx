@@ -5,8 +5,16 @@ import { expect, it } from 'vitest'
 import { en, zh } from '../src/client/locales.ts'
 import { usePanel, mount, remount, settle, all, find, tab, click, type, text, field } from './fixtures/panel.tsx'
 import { server } from './fixtures/panel-server.ts'
+import { groupBySource } from '../src/client/rows.tsx'
 
 usePanel()
+
+it('groups stage records by Source while retaining first-seen Source order', () => {
+  expect(groupBySource([{ source: 'feishu', id: 1 }, { source: 'github', id: 2 }, { source: 'feishu', id: 3 }], item => item.source))
+    .toEqual([{ source: 'feishu', items: [{ source: 'feishu', id: 1 }, { source: 'feishu', id: 3 }] },
+      { source: 'github', items: [{ source: 'github', id: 2 }] }])
+})
+
 it('opens the Decisions under Policy from the flow line with their reasons, Decisions that start work first, filterable by kind',
   async () => {
   await mount()

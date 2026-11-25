@@ -12,11 +12,12 @@ Opening the panel answers three questions, in this order:
 
 ## Tabs
 
-The tabs follow the workflow: **Overview**, **Source**, **Trigger**, **Eval**, **Execution**, and **Settings**. Until repository and account setup succeeds, Overview shows what is missing and links to the relevant setting.
+The tabs follow the workflow: **Overview**, **Review operations**, **Source**, **Trigger**, **Eval**, **Execution**, and **Settings**. Until repository and account setup succeeds, Overview shows what is missing and links to the relevant setting.
 
 | Tab | Shows |
 | --- | --- |
 | Overview | Tickets needing action, system problems, activity counts for the last 24 hours, Executor load, and the installed version. Each operational block links to its detailed page |
+| Review operations | PR cohorts, reviewer quality, human effort and linked evidence |
 | Source | Source state, setup problems and non-zero counts. Filtered Triggers and dropped messages cover the same 24-hour window as Overview |
 | Trigger | Threads filtered by Subscribed, Evaluating, New Triggers in 24 h, or All Threads. Each Thread shows its Triggers newest first, Decisions and Subscriptions |
 | Eval | Decisions with their reason and matched rules |
@@ -60,3 +61,13 @@ Search also finds Threads by references such as `#12` or a GitHub URL, and Ticke
 5. **Honest state.** A count equals the length of the list it links to, and no state contradicts another fact.
 6. **Quiet by default.** Healthy states take no extra space. Problems must be actionable; a one-off network error is not enough. Rows needing a person offer their action directly. Keep page explanations to one sentence and put further detail in the (?) tooltip. Destructive actions require confirmation.
 7. **Consistent controls.** Use DeepSeek Harness design tokens and control behavior. The same information should look the same throughout the panel. Each settings block has one save bar, visible only while changes exist, a save runs or a save fails.
+
+## Review operations
+
+**Review operations** groups observed GitHub and GitCode pull requests by canonical platform, repository and PR number. It reads existing ticket bindings for older installations and records newly observed PR heads, closes and GitCode verification runs. The date window uses the close date for closed PRs and the creation or first-observed date for open PRs. Repository polling settings determine coverage. A pipeline success describes its run. The verifier records the requested head and the worktable does not report the checked-out commit.
+
+Select a metric to inspect the PRs in its denominator. The PR detail shows the ticket, observed head, pipeline run, evidence and human sample. The model-pair table groups by recorded model IDs. The weekly chart groups records by Monday UTC.
+
+Use **Record sample** to enter measured human effort and wait time separately. Record a rationale or evidence link. Leave unknown fields blank and enter zero only for an observed zero. Enter totals together, or adjudicate each blocking finding with its location, description and verdict. The host derives the counts from individual verdicts. Replay recall uses known important defects and detected defects from a labelled historical case. For two-round convergence, record the number of completed fix rounds whether the fix passed verification, and whether a person took over. Record post-merge outcomes after observing the first seven days. Cost is the sampled total per PR in USD. Sample revisions protect concurrent edits. A head change excludes the old sample from current metrics until reviewed again. Monitoring a PR and recording a sample do not issue a platform approval.
+
+Select a pilot start date to compare observed cohorts within the current filters. **Record replay** stores the labelled result separately from the online sample, by canonical PR, commit and both model IDs. Enter zero known defects and a clean-case verdict to measure false blocks on clean PRs. The offline comparison counts recorded cases for each pair. Compare the same commits across pairs for a controlled comparison.

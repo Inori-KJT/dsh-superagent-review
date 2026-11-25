@@ -1,3 +1,4 @@
+import { KV } from '../kv.ts'
 /** Claude Code and Codex ticket execution with native conversation resume, worker tools, shared slots, and durable delivery. */
 import { randomUUID } from 'node:crypto'
 import { mkdir, rmdir, stat } from 'node:fs/promises'
@@ -242,7 +243,9 @@ export class CliExecutor implements Executor {
         // Keep the turn (and its original input) queued in-process while paused; acknowledged delivery must not be requeued empty.
         while (this.host.paused()) await delay(PAUSE_POLL_MS, turn.controller.signal)
         try {
-          const result = await this.runner({ proxy: this.host.store.settings().executor.proxy, agent, model: this.host.store.settings().executor.agentModel, ticketId,
+          const workerModel = this.host.store.settings().executor.agentModel
+          this.host.store.set(KV.workerModel(ticketId), workerModel)
+          const result = await this.runner({ proxy: this.host.store.settings().executor.proxy, agent, model: workerModel, ticketId,
             directory: initial.execution?.directory ?? '', temporaryDirectory: join(this.host.machine.stateDir, 'agent-runs', `${ticketId}-${turn.id}`),
             prompt, ...sessionId ? { sessionId } : {},
             bridgeEnvironment: this.bridge.environment(ticketId, turn.id),

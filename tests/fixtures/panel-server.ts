@@ -85,6 +85,7 @@ export const MACHINE = { stateDir: '/srv/dsh-superagent', promptMaxChars: 100000
 
 type Settings = ReturnType<typeof SettingsSchema.parse>
 export interface PanelServer {
+  reviewRows?: ApiResponse<'GET review-operations'>
   joined?: Record<string, string>; joining?: Record<string, string>
   joinError?: string
   settings: Settings; revisions: Record<string, number>
@@ -327,6 +328,10 @@ const updateRefusal = (operation: 'check' | 'test' | 'apply') => server.updateEr
 
 const ROUTES: { [K in keyof Api]: Route<K> } = {
   'GET state': { answer: stateView },
+  'POST review-operations/:id/retry-pipeline': { body:true, answer:()=>({ok:true}) },
+  'GET review-operations': { answer: () => server.reviewRows ?? [] },
+  'PUT review-operations/replay': { body: true, answer: () => ({ revision: 1 }) },
+  'PUT review-operations/sample': { body: true, answer: () => ({ revision: 1 }) },
   'GET overview': { answer: overviewView },
   'GET search': { query: ['q'], answer: async ({ query }) => {
     const q = query.q ?? ''

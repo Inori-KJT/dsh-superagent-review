@@ -1,6 +1,7 @@
 /** Automatic PR verification: baseline polling, run submission, waiters, result comments, and restart re-attach. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { key, type OutboundMessage } from '../src/core/index.ts'
+import { reviewRows } from '../src/app/views/review.ts'
 import { KV } from '../src/kv.ts'
 import { githubChannel } from '../src/sources/github-trigger.ts'
 import { githubKind, pollRound } from '../src/sources/github.ts'
@@ -103,6 +104,8 @@ describe('github PR verification', () => {
       id: key('pr-verify', 'r1'), channel: githubChannel(7, pr(7).html_url),
       text: '流水线验证通过：「部署验证」（运行 r1，head abc7000）。', kind: 'notice',
     })
+    expect(reviewRows(h.store)).toContainEqual(expect.objectContaining({ head: 'abc7000000',
+      runs: [expect.objectContaining({ runId: 'r1', sha: 'abc7000000', state: 'success' })] }))
     // A settled run leaves the SHA baseline but no pending entry.
     expect(stateOf(h)).toEqual({ prs: { 7: 'abc7000000' }, runs: {} })
   })

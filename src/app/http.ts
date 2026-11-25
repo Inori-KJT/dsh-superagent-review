@@ -22,6 +22,7 @@ import type { TextCache } from './cache.ts'
 import type { LinkTarget, ViewHost } from './views/records.ts'
 import type { Variable } from './execution-environment.ts'
 import { policyHistory } from './settings-history.ts'
+import { reviewRows, saveReviewReplay, saveReviewSample } from './views/review.ts'
 import { overview } from './views/overview.ts'
 import { settingsView } from './views/settings.ts'
 import { sourcesStatus, type SetupState } from './views/sources.ts'
@@ -30,6 +31,7 @@ import { executorLoad, ticketDetail, ticketList } from './views/tickets.ts'
 import { UpdateError, type PluginUpdater } from './updates.ts'
 
 export interface HttpHost {
+  readonly reviews: Pick<import('./pr-workflow.ts').PrWorkflow,'retryPipeline'>
   readonly store: Store
   /** Feishu message links resolved since startup, used by search to match AppLink URLs. */
   readonly sourceLinks: Pick<TextCache, 'entries'>
@@ -170,6 +172,14 @@ function routes(runtime: HttpHost): Routes {
   const promptBody = (input: { body: (maxBytes?: number) => Promise<unknown> }) => input.body(4 * runtime.machine.promptMaxChars.get() + 4096)
   return {
     'GET state': () => stateView(runtime),
+    'POST review-operations/:id/retry-pipeline': async ({params,body}) => {
+      const {challenge}=z.object({challenge:z.string().uuid()}).parse(await body())
+      try { runtime.reviews.retryPipeline(params.id,challenge) } catch(error) {throw new SettingsConflict(String(error))}
+      return {ok:true}
+    },
+    'GET review-operations': () => reviewRows(store),
+    'PUT review-operations/replay': async ({ body }) => saveReviewReplay(store, await body()),
+    'PUT review-operations/sample': async ({ body }) => saveReviewSample(store, await body()),
     'GET overview': () => overview(views(runtime), runtime.health, policyVersion(store.settings()),
       executorLoad(store, runtime.executor.activeCount()), runtime.setupProblem ?? runtime.feishuProblem),
     'GET search': ({ query }) => search(views(runtime), query.q ?? '', runtime.sourceLinks),

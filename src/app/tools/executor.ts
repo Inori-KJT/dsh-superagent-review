@@ -2,7 +2,7 @@
 import { z } from 'zod'
 import { key, liveTicket, type EngineForExecutor, type OutboundMessage, type Ticket, type Trigger } from '../../core/index.ts'
 import { IM_WORDS } from '../../infra/text.ts'
-import { claimPull, readPull } from '../../sources/github-pull.ts'
+import { claimPull, pullContext, pullsOf, readPull } from '../../sources/github-pull.ts'
 import type { SourceContext } from '../../sources/host.ts'
 import { readResource, type ResourceHost } from '../resources.ts'
 import type { Store } from '../store.ts'
@@ -14,6 +14,7 @@ import { imagesTools, type ImagesClient } from './images.ts'
 import type { PipelineConfig } from '../../policy.ts'
 
 export interface ExecutorToolsHost {
+  readonly review?: Pick<import('../pr-workflow.ts').PrWorkflow,'get'|'enabled'|'submit'|'preflight'>
   readonly engine: Pick<EngineForExecutor, 'report' | 'reply' | 'markUnrelated' | 'handback' | 'followForContext'>
   readonly store: Pick<Store, 'tickets' | 'replyStatus' | 'atomic'>
   readonly sessions: Pick<Sessions, 'relay' | 'notify'>
@@ -47,6 +48,11 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
     if (notice) host.github.notify(notice)
   }
   return [
+    ...(host.review?.enabled(ticket) ? [tool({
+      name:'orchestrator_pre_review',description:'Run independent read-only pre-PR review on the committed ticket checkout before opening a PR. Provide the target base SHA and test evidence.',
+      schema:z.object({base_sha:z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i),test_evidence:z.string().trim().min(1).max(10000)}).strict(),
+      execute:(args,signal)=>host.review!.preflight(ticket,args.base_sha,args.test_evidence,signal),
+    })] : []),
     ...imagesTools(host.images),
     ...pipelineTools(host.pipeline, () => host.pipelineDefaults(), shareRun),
     readTool('Read one page of a resource of this ticket that the resource parameter lists. Follow next_offset, and next_resource where a page names one.',
@@ -111,11 +117,38 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
       execute: async (args, signal) => {
         const current = host.store.tickets.get(ticketId)
         if (!current || !liveTicket(current)) throw new Error('Ticket ended (PR was closed or work finished); do not resume it')
-        const pull = args.pr_number != null ? await readPull(host.github, args.pr_number, signal) : undefined
+        const reviewing = args.state === 'ready' && host.review?.enabled(current)
+        const origin = reviewing ? host.github.triggers.get(current.origin.triggerId) : undefined
+        const source = reviewing ? pullContext(host.github, host.review?.get(current.id)?.url ?? origin?.channel?.address.url ?? origin?.url) : host.github
+        let number = args.pr_number
+        if (reviewing && number == null) {
+          const open = pullsOf(current, true)
+          if (open.length > 1) throw new Error('Name the PR number for this delivery.')
+          number = host.review?.get(current.id)?.pr ?? open[0] ?? (origin?.source === 'github' && origin.meta.isPr === true
+            && typeof origin.meta.number === 'number' ? origin.meta.number : undefined)
+        }
+        if (reviewing && number == null && current.execution) {
+          const tally = { skipped: 0 }
+          const openPRs = await source.commands.withSignal(signal).pages(z.looseObject({number:z.number().int().positive(),
+            user:z.looseObject({login:z.string()}).nullish(),head:z.looseObject({ref:z.string(),repo:z.looseObject({full_name:z.string()}).nullish()})}),
+            'pulls?state=open&per_page=100', tally)
+          if (tally.skipped) throw new Error('Could not identify every open PR. Supply the delivery PR number or retry.')
+          const own=openPRs.filter(p=>p.user?.login.toLowerCase()===source.deployment.github.login.toLowerCase() &&
+            p.head.repo?.full_name.toLowerCase()===source.deployment.repository.toLowerCase() &&
+            p.head.ref.split('/').at(-1)===current.execution?.name)
+          if (own.length>1) throw new Error('Multiple open PRs match this ticket. Specify pr_number.')
+          number=own[0]?.number
+        }
+        const pull = number != null ? await readPull(source, number, signal) : undefined
         // Claim the PR, record the report, and queue the relay atomically so a rejected PR claim or invalid report leaves no partial state, and a recorded report always reaches the main Session.
         return host.store.atomic(() => {
-          const refused = pull && claimPull(host.github, ticketId, pull)
+          const refused = pull && claimPull(source, ticketId, pull)
           if (refused) throw new Error(refused)
+          if (reviewing && pull && host.review) {
+            const job = host.review.submit(current,pull,args.summary)
+            if (job.phase !== 'ready') host.engine.report(ticketId,{state:'waiting',summary:job.reason,question:null})
+            return {reported:true, notification:'independent_review', phase:job.phase, head:job.head, detail:job.reason}
+          }
           const report = { state: args.state, summary: args.summary, ...(args.human_action !== undefined ? { question: args.human_action } : {}),
             ...(args.question_for_trigger_id ? { askedBy: args.question_for_trigger_id } : {}),
             ...(args.reply_to_trigger_id ? { answers: args.reply_to_trigger_id } : {}) }

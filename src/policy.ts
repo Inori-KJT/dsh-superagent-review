@@ -105,6 +105,9 @@ export const ExecutorProxySchema = z.object({
 export type ExecutorProxy = z.infer<typeof ExecutorProxySchema>
 /** Executor settings: agent implementation, worker model, concurrency, ticket directory root (empty defaults to `<stateDir>/work`), `prepare` command, and blocked commands. */
 export const ExecutorConfigSchema = z.object({
+  reviewer: RoleModelSchema.optional(),
+  alternateReviewer: RoleModelSchema.optional(),
+  reviewApprovers: z.array(z.string().trim().min(1).max(100)).max(100).optional(),
   agent: ExecutorAgentSchema.default('dsh'),
   agentModel: z.string().trim().max(200).default(''),
   proxy: ExecutorProxySchema.default({ mode: 'inherit', url: '', noProxy: '' }),

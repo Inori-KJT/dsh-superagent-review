@@ -407,3 +407,13 @@ a.dt-btn, a.dt-btn:hover { text-decoration: none; }
 .dt-external-transcript-header { display: inline-flex; align-items: center; gap: 6px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; }
 .dt-external-transcript-header strong { color: var(--dsw-alias-label-primary); font-weight: 600; }
 .dt-external-transcript details, .dt-external-reasoning { padding: 8px 0; }
+.dt-review-metrics, .dt-review-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.dt-review-metrics button { display: grid; gap: 6px; text-align: start; padding: 12px; background: var(--dsw-alias-bg-layer-2); color: inherit; border: 1px solid var(--dsw-alias-border-l3); border-radius: 10px; cursor: pointer; }
+.dt-review-metrics button[aria-pressed=true] { border-color: var(--dsw-alias-brand-primary); }
+.dt-review-metrics strong { font-variant-numeric: tabular-nums; }
+.dt-review-fields label { display: grid; gap: 4px; font-size: 13px; }
+.dt-review-fields :is(input,select) { min-width: 0; max-width: 100%; }
+.dt-review-scroll { overflow: auto; }
+.dt-review-scroll table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.dt-review-scroll :is(td,th) { text-align: start; padding: 6px; border-bottom: 1px solid var(--dsw-alias-border-l3); }
+.dt-section details { overflow-wrap: anywhere; }

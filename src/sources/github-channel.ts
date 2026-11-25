@@ -25,17 +25,22 @@ export async function sendGithub(host: Pick<SourceContext, 'commands'>, message:
   if (target && !configured.some(repository => sameName(repository, target))) {
     throw new Error(`GitHub reply target is not a configured repository: ${target}`)
   }
+  if (!target && (url || configured.some(repository => !sameName(repository, configured[0]!)))) {
+    throw new Error('GitHub reply has no unambiguous repository')
+  }
   // Repository polling scopes reads with Commands.forRepository; replies must use
   // the same repository instead of always posting through the primary deployment.
-  const commands = !target || sameName(target, host.commands.deployment.repository) ? host.commands : host.commands.forRepository(target)
+  const destination = target ?? configured[0]!
+  const commands = sameName(destination, host.commands.repository) ? host.commands : host.commands.forRepository(destination)
   const { repository, github } = commands.deployment
   const number = Number(message.channel.address.number)
   if (!number) throw new Error('Missing GitHub reply target')
   const platform = github.platform ?? 'github'
-  let knownGitCodeTarget = platform === 'gitcode' && !!message.channel.address.url
+  let knownGitCodeTarget = platform === 'gitcode' && !!url
   try {
     // Retained trigger URLs also route replies queued before thread-aware delivery.
     const address = githubAddress(url, repository)
+    if (address && address.number !== number) throw new Error('GitHub reply URL does not match the issue or PR number')
     let rootId: number | undefined
     if (platform === 'github' && address?.pr && address.discussion && address.number === number) {
       // Fall back to a top-level PR comment if the target inline review comment was deleted.
@@ -47,7 +52,7 @@ export async function sendGithub(host: Pick<SourceContext, 'commands'>, message:
     // Older persisted messages can have only a number in their channel
     // address. Probe the PR endpoint before falling back to an Issue so those
     // messages can be delivered after the source learned the PR URL.
-    if (platform === 'gitcode' && !address?.pr && !message.channel.address.url) {
+    if (platform === 'gitcode' && !address?.pr && !url) {
       try {
         await commands.api(z.unknown(), `pulls/${number}`)
         isGitCodePr = true

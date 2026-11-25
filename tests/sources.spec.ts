@@ -1277,6 +1277,45 @@ describe('observing the GitHub repository', () => {
     })
     return calls
   }
+  it('replies to GitCode comments without a permalink in the repository that supplied them', async () => {
+    const h = host({ deployment: testDeployment({ github: { ...testDeployment().github, platform: 'gitcode' } }) })
+    const repositories = ['acme/widgets', 'acme/gadgets']
+    h.store.saveSettings({ ...h.store.settings(), sources: { github: {
+      enabled: true, config: { platform: 'gitcode', repositories, observeComments: true },
+    } } })
+    h.store.set('github-stream:comments', { since: at(0), started: { comments: at(0) } })
+    const run = vi.spyOn(Commands.prototype, 'run').mockImplementation(async (_program, args) => {
+      const path = args[1]!
+      if (args.includes('--method')) return '{}'
+      if (args.includes('--paginate')) return '[[]]'
+      const comment = { id: 1, body: 'Please help', user: { login: 'alice' }, created_at: at(1), updated_at: at(1) }
+      const comments = path.startsWith('repos/acme/widgets/issues/comments?')
+        ? [{ ...comment, target: { issue: { number: 7 } } }]
+        : path.startsWith('repos/acme/gadgets/issues/comments?')
+          ? [{ ...comment, issue_url: 'https://gitcode.com/api/v5/repos/acme/gadgets/pulls/7' }]
+          : []
+      return `HTTP/2.0 200 OK\r\n\r\n${JSON.stringify(comments)}`
+    })
+    try {
+      const commands = new Commands(() => h.deployment, {}, new AbortController().signal)
+      await pollRound({ ...h, commands, commandsFor: repository => commands.forRepository(repository) })
+      const triggers = h.receive.mock.calls.map(([trigger]) => trigger)
+      expect(new Set(triggers.map(trigger => trigger.id)).size).toBe(2)
+      const channels = triggers.map(trigger => trigger.channel!)
+      expect(channels.map(channel => channel.address.url)).toEqual([
+        'https://gitcode.com/acme/widgets/issues/7', 'https://gitcode.com/acme/gadgets/merge_requests/7',
+      ])
+      for (const [index, channel] of channels.entries()) {
+        await h.sources.send({ id: `reply-${index}`, channel, text: 'Done', kind: 'reply' }, commands)
+      }
+      expect(run.mock.calls.filter(([, args]) => args.includes('--method')).map(([, args]) => args[1])).toEqual([
+        'repos/acme/widgets/issues/7/comments', 'repos/acme/gadgets/pulls/7/comments',
+      ])
+    } finally {
+      run.mockRestore()
+      h.store.close()
+    }
+  })
   it('takes in the new Issues and PRs from when it started observing them, and asks again with the ETag while nothing is newer',
     async () => {
     const h = host()

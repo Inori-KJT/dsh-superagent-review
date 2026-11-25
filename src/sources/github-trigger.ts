@@ -11,7 +11,7 @@ export const githubChannel = (number: number, url?: string): ChannelRef =>
 export const githubPage = (repository: string, number: number, pr = false, platform: RepositoryPlatform = 'github'): string =>
   platform === 'gitcode' ? `https://gitcode.com/${repository}/${pr ? 'merge_requests' : 'issues'}/${number}`
     : `https://github.com/${repository}/${pr ? 'pull' : 'issues'}/${number}`
-const GITHUB_ADDRESS = /^https:\/\/(?:api\.github\.com\/repos|github\.com|gitcode\.com\/api\/v5\/repos|gitcode\.com)\/([^/]+\/[^/]+)\/(issues|pulls?|merge_requests)\/(\d+)\/?(?:#discussion_r(\d+)|#note_(\d+)|#[\w-]*)?$/i
+const GITHUB_ADDRESS = /^https:\/\/(?:api\.github\.com\/repos|github\.com|(?:api\.)?gitcode\.com\/api\/v5\/repos|gitcode\.com)\/([^/]+\/[^/]+)\/(issues|pulls?|merge_requests)\/(\d+)\/?(?:#discussion_r(\d+)|#note_(\d+)|#[\w-]*)?$/i
 /** Repository named by a supported GitHub or GitCode Issue, PR, or review-comment URL. */
 export function githubRepository(url: string): string | undefined { return GITHUB_ADDRESS.exec(url)?.[1] }
 /** Parses a web or API URL for an Issue, PR, or review comment in `repository`; returns undefined for other URLs or repositories. */
@@ -20,6 +20,11 @@ export function githubAddress(url: string, repository: string): { number: number
   if (!match || !sameName(match[1]!, repository)) return undefined
   const discussion = match[4] ?? match[5]
   return { number: Number(match[3]), pr: match[2]!.toLowerCase() !== 'issues', ...discussion ? { discussion: Number(discussion) } : {} }
+}
+/** Keeps a comment permalink only when it identifies the item read from the repository. */
+export function githubReplyUrl(repository: string, number: number, pr: boolean, platform: RepositoryPlatform, url?: string | null): string {
+  const address = githubAddress(url ?? '', repository)
+  return url && address?.number === number && address.pr === pr ? url : githubPage(repository, number, pr, platform)
 }
 /** GitHub returns a deleted account as `null` and displays it as `ghost`. */
 export const UserSchema = z.looseObject({ login: z.string(), type: z.string().optional() }).nullable()
@@ -43,7 +48,7 @@ export const IssueSchema = CommentSchema.extend({
 })
 export type GithubIssue = z.infer<typeof IssueSchema>
 type Opened = Pick<GithubIssue, 'number' | 'title' | 'body' | 'user' | 'created_at' | 'html_url'>
-export interface PullRef { number: number; isPr: boolean; url?: string; prAuthor?: string }
+export interface PullRef { number: number; isPr: boolean; url?: string; replyUrl?: string; prAuthor?: string }
 /**
  * True when GitHub reports the account as a regular user rather than a bot or GitHub App.
  * Review bots running under ordinary user accounts count as human here; the prompts identify which accounts are automated.
@@ -70,13 +75,13 @@ const author = (user: { login: string; type?: string }, agent: string) =>
 export function commentTrigger(comment: GithubComment, ref: PullRef, kind: 'conversation' | 'inline' | 'review', agent: string): Trigger {
   const at = comment.updated_at ?? comment.submitted_at ?? comment.created_at ?? new Date().toISOString()
   const version = comment.updated_at ?? comment.submitted_at ?? ''
-  const id = key('github-comment', comment.html_url ?? `github:${ref.number}`, String(comment.id), version)
+  const id = key('github-comment', comment.html_url || ref.replyUrl || `github:${ref.number}`, String(comment.id), version)
   return { id, source: SOURCE, threads: [{ source: SOURCE, id: String(ref.number) }], ...author(comment.user, agent), at,
     text: commentText(comment, kind),
     ...(mentions(comment.body ?? '', agent) ? { addressed: 'mention' as const } : {}),
     // GitCode comments may omit html_url. Keep the parent PR URL so replies
     // still select the merge-request comments endpoint in that case.
-    channel: githubChannel(ref.number, comment.html_url ?? ref.url),
+    channel: githubChannel(ref.number, ref.replyUrl ?? comment.html_url ?? ref.url),
     ...(comment.html_url ?? ref.url ? { url: comment.html_url ?? ref.url } : {}),
     meta: { number: ref.number, isPr: ref.isPr, ...(ref.prAuthor ? { prAuthor: ref.prAuthor } : {}), commentId: comment.id, kind,
       ...comment.path ? { path: comment.path, line: comment.line ?? comment.original_line ?? null } : {},
@@ -110,6 +115,6 @@ export function branchCiTrigger(branch: string, sha: string, revision: number, s
 export function ciTrigger(pr: { number: number; html_url: string; user: { login: string } }, revision: number, summary: string): Trigger {
   return { id: key('github-ci', String(pr.number), String(revision)), source: SOURCE, threads: [{ source: SOURCE, id: String(pr.number) }],
     actor: { source: SOURCE, id: '' }, human: false, at: new Date().toISOString(),
-    text: summary, channel: githubChannel(pr.number), url: pr.html_url,
+    text: summary, channel: githubChannel(pr.number, pr.html_url), url: pr.html_url,
     meta: { number: pr.number, isPr: true, prAuthor: pr.user.login, ci: true, revision } }
 }

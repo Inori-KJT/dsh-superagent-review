@@ -1,4 +1,4 @@
-/** Loopback-only management HTTP routes with same-origin enforcement for the web panel. */
+/** Management HTTP routes with same-origin enforcement and authenticated non-loopback opt-in for the web panel. */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -256,8 +256,11 @@ function match(table: Routes, method: string, segments: string[]) {
   }
   return undefined
 }
-export function registerHttp(ctx: Context, runtime: HttpHost): () => void {
-  if (ctx.webServer.host !== '127.0.0.1') throw new Error('Orchestrator management requires a loopback Web server')
+export function registerHttp(ctx: Context, runtime: HttpHost, allowNonLoopbackManagement = false): () => void {
+  if (ctx.webServer.host !== '127.0.0.1') {
+    if (!allowNonLoopbackManagement) throw new Error('Orchestrator management requires a loopback Web server')
+    if (!ctx.get('auth')) throw new Error('Non-loopback orchestrator management requires an authentication service')
+  }
   const table = routes(runtime)
   const disposers = [
     ctx.webServer.register({ kind: 'prefix', path: '/orchestrator', handler: async (req, res) => {

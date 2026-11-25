@@ -10,10 +10,14 @@ import { SetupError } from '../src/setup.ts'
 type Handler = (req: unknown, res: unknown) => Promise<void>
 type Headers = Record<string, string | undefined>
 /** Mount management HTTP routes on a fake web server and return a request helper that includes default panel headers. */
-function serve(runtime: Partial<Record<keyof HttpHost, unknown>>, host = '127.0.0.1') {
+function serve(runtime: Partial<Record<keyof HttpHost, unknown>>, host = '127.0.0.1',
+  options: { allowNonLoopbackManagement?: boolean; auth?: boolean } = {}) {
   let handler: Handler = async () => {}
-  const ctx = { webServer: { host, port: 3082, register: (route: { handler: Handler }) => { handler = route.handler; return () => {} } } }
-  registerHttp(ctx as never, { ready: Promise.resolve(), ...runtime } as unknown as HttpHost)
+  const ctx = {
+    get: (name: string) => name === 'auth' && options.auth ? {} : undefined,
+    webServer: { host, port: 3082, register: (route: { handler: Handler }) => { handler = route.handler; return () => {} } },
+  }
+  registerHttp(ctx as never, { ready: Promise.resolve(), ...runtime } as unknown as HttpHost, options.allowNonLoopbackManagement ?? false)
   return async (method: string, path: string, body?: unknown, headers: Headers = {}) => {
     let status = 0, text = ''
     const chunks = body === undefined ? [] : [Buffer.from(typeof body === 'string' ? body : JSON.stringify(body))]
@@ -83,8 +87,12 @@ it('answers marked requests whose Origin matches the Host, including mapped and 
     { host: 'tt.nfvschool.cn', origin: 'https://tt.nfvschool.cn' }]) {
     expect(await post(headers), JSON.stringify(headers)).toMatchObject({ status: 200 })
   }
-  // Management routes require a loopback Web server.
+  // Non-loopback management is an explicit opt-in and fails closed without an authentication service.
   expect(() => serve({}, '0.0.0.0')).toThrow('Orchestrator management requires a loopback Web server')
+  expect(() => serve({}, '192.168.1.46', { allowNonLoopbackManagement: true }))
+    .toThrow('Non-loopback orchestrator management requires an authentication service')
+  const external = serve({}, '192.168.1.46', { allowNonLoopbackManagement: true, auth: true })
+  expect(await external('GET', 'nothing/here')).toEqual({ status: 404, body: { error: 'Unknown operation' } })
 })
 
 it('answers a prompt save that lost a race with 409, and a settings body over 128 KiB with 400', async () => {

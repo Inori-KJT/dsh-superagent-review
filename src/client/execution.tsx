@@ -44,8 +44,8 @@ export function ExecutionStatus({ filter: current, state, reload }: {
     </div>
     {current === 'idle' && <Hint>{t('idleHint')}</Hint>}
     <LoadState error={error} loading={!data} />
-    {data && (data.items.length ? groupBySource(data.items, ticket => ticket.source).map(group => <SourceGroup key={group.source}
-      source={group.source} count={group.items.length}><ul className="dt-list">{group.items.map(ticket => ticket.stage === 'person'
+    {data && (data.items.length ? groupBySource(data.items).map(group => <SourceGroup key={group.key}
+      source={group.source} repository={group.repository} count={group.items.length}><ul className="dt-list">{group.items.map(ticket => ticket.stage === 'person'
         ? <TicketLine key={ticket.id} ticket={ticket} question onChanged={reloadTickets} />
         : <TicketLine key={ticket.id} ticket={ticket} />)}</ul></SourceGroup>) : <Hint>{t('none')}</Hint>)}
     {data?.next_offset != null && <LoadMore onMore={() => setLimit(limit + 20)} />}

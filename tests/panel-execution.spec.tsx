@@ -8,7 +8,7 @@ import { MEMBER, server, ticketSummary, threadSummary } from './fixtures/panel-s
 
 usePanel()
 it('lists Tickets under Execution by who they wait on, with the Executor state and its pause as an action', async () => {
-  server.tickets.open = [ticketSummary(), ticketSummary({ id: 't2', source: 'github', title: '执行中的工单', threads: [{ key: 'github:7',
+  server.tickets.open = [ticketSummary(), ticketSummary({ id: 't2', source: 'github', repository: { platform: 'gitcode', name: 'acme/widgets' }, title: '执行中的工单', threads: [{ key: 'github:7',
     source: 'github', title: '#7 x', facts: { number: { value: '#7' }, autoMerge: { label: { zh: '自动合并', en: 'Auto-merge' },
       value: { zh: '已开启', en: 'on' } } } }] })]
   await mount()
@@ -18,7 +18,7 @@ it('lists Tickets under Execution by who they wait on, with the Executor state a
   expect(text()).toContain(zh.executorRunning)
   expect(all('.dt-chip').map(chip => chip.textContent)).toContain('GitHub#7自动合并已开启')
   expect(all('.dt-source-group').map(group => group.dataset.source)).toEqual(['feishu', 'github'])
-  expect(all('.dt-source-group .dt-section-title').map(title => title.textContent)).toEqual(['飞书1', 'GitHub1'])
+  expect(all('.dt-source-group .dt-section-title').map(title => title.textContent)).toEqual(['飞书1', 'GitCode · acme/widgets1'])
   await click(zh.idleLabel)
   expect(server.requests.some(request => request.path === 'tickets?state=idle&limit=20')).toBe(true)
   expect(text()).toContain('执行器结束了当前回合')

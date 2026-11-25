@@ -2,6 +2,7 @@
 import { z } from 'zod'
 import { canRetry, followupOwners, latestReport, liveTicket, settled, threadKey, ticketRuntime, ticketStage, type ActorRef, type ChannelRef, type Decision,
   type DecisionKind, type Thread, type ThreadFacts, type Ticket, type TicketStage, type Trigger } from '../../core/index.ts'
+import type { RepositoryPlatform } from '../../deployment.ts'
 import { allowedSender, listedBot } from '../../policy.ts'
 import type { ChannelLink, Localized } from '../../sources/kind.ts'
 import type { SourceRegistry } from '../../sources/registry.ts'
@@ -128,6 +129,22 @@ export function ticketSummary(ticket: Ticket) {
     updatedAt: ticket.updatedAt, runtime: ticketRuntime(ticket) }
 }
 export type TicketSummaryView = ReturnType<typeof ticketSummary>
+
+/** The platform and repository recorded in a source link, independent of today's polling configuration. */
+export interface RepositoryOrigin { platform: RepositoryPlatform; name: string }
+const repositoryLink = /^https:\/\/(?:(github\.com|gitcode\.com)\/|api\.(github\.com)\/repos\/|(?:api\.)?(gitcode\.com)\/api\/v5\/repos\/)([\w.-]+\/[\w.-]+)\/(?:issues|pulls?|merge_requests|commit|commits)\//i
+function repositoryOrigin(source: string, ...urls: (string | undefined)[]): RepositoryOrigin | undefined {
+  if (source !== 'github') return undefined
+  for (const url of urls) {
+    const match = repositoryLink.exec(url ?? '')
+    if (match) {
+      const host = match[1] ?? match[2] ?? match[3]!
+      return { platform: host.toLowerCase() === 'gitcode.com' ? 'gitcode' : 'github', name: match[4]! }
+    }
+  }
+  return undefined
+}
+
 function threadUrl(store: Store, thread: Thread): string | undefined {
   return attribute(thread.meta.url) ?? store.read.firstTrigger(thread.key)?.url
 }
@@ -136,8 +153,12 @@ export function threadFacts(store: Store, thread: Thread) {
   return { key: thread.key, source: thread.ref.source, title: threadTitle(store, thread), ...url ? { url } : {}, facts: (thread.meta.facts ?? {}) as ThreadFacts }
 }
 export type ThreadFactsView = ReturnType<typeof threadFacts>
-export const ticketLine = (view: Snapshot, ticket: Ticket) => ({ ...ticketSummary(ticket),
-  threads: view.threadsOf(ticket.id).map(thread => threadFacts(view.store, thread)) })
+export function ticketLine(view: Snapshot, ticket: Ticket) {
+  const origin = view.store.triggers.get(ticket.origin.triggerId)
+  return { ...ticketSummary(ticket),
+    repository: repositoryOrigin(ticket.mandate.actor.source, origin?.channel?.address.url, origin?.url),
+    threads: view.threadsOf(ticket.id).map(thread => threadFacts(view.store, thread)) }
+}
 export function threadTitle(store: Pick<Store, 'read'>, thread: Thread): string {
   const label = attribute(thread.meta.label)
   if (label) return label
@@ -166,11 +187,14 @@ export function threadSummary(view: Snapshot, thread: Thread) {
     return { id, title: ticket?.title ?? id, state: !ticket ? 'unknown' : liveTicket(ticket) ? 'open' : 'ended' }
   })
   const pending = awaitingEval(view, thread).length
+  const first = store.read.firstTrigger(thread.key)
+  const url = attribute(thread.meta.url) ?? first?.url
   return { key: thread.key, source: thread.ref.source, title: threadTitle(store, thread), stage: threadStage(thread, pending, tickets),
     latest: latestOnThread(view, thread), lastAt: thread.lastAt ?? thread.createdAt, createdAt: thread.createdAt,
     subscriptions: thread.subscriptions.length, tickets,
     evaluating: thread.evaluating ? { id: thread.evaluating.id, strength: thread.evaluating.strength, triggers: thread.evaluating.triggerIds.length, startedAt: thread.evaluating.startedAt, deadline: thread.evaluating.deadline } : undefined,
-    pending, pollError: attribute(thread.meta.pollError), url: threadUrl(store, thread),
+    pending, pollError: attribute(thread.meta.pollError), url,
+    repository: repositoryOrigin(thread.ref.source, first?.channel?.address.url, first?.url, url),
     facts: (thread.meta.facts ?? {}) as ThreadFacts }
 }
 export type ThreadSummaryView = ReturnType<typeof threadSummary>
@@ -194,15 +218,19 @@ const outcomeOf = (decision: Decision): DecisionOutcome =>
 export function decisionView(view: Snapshot, decision: Decision) {
   const { store } = view
   const thread = store.threads.get(decision.threadKey)
-  const texts = decision.triggerIds.flatMap(id => { const trigger = store.triggers.get(id); return trigger ? [preview(trigger.text)] : [] })
+  const triggers = decision.triggerIds.map(id => store.triggers.get(id)).filter(trigger => trigger !== undefined)
+  const source = thread?.ref.source ?? triggers[0]?.source ?? ''
+  const repository = source === 'github' ? triggers.filter(trigger => trigger.source === source)
+    .map(trigger => repositoryOrigin(source, trigger.channel?.address.url, trigger.url)).find(origin => origin !== undefined)
+      ?? repositoryOrigin(source, thread && threadUrl(store, thread)) : undefined
   const audit = AuditSchema.parse(decision.audit ?? {})
   // Fall back to `matches` for assessments recorded by older versions.
   const judged = audit.rule_assessments ?? audit.matches?.map(match => ({ ...match, matched: true })) ?? []
-  return { id: decision.id, source: thread?.ref.source ?? '', kind: decision.kind, outcome: outcomeOf(decision), reason: decision.reason, at: decision.at,
+  return { id: decision.id, source, repository, kind: decision.kind, outcome: outcomeOf(decision), reason: decision.reason, at: decision.at,
     strength: decision.strength, ticketId: decision.ticketId, triggerIds: decision.triggerIds, thread: decision.threadKey,
     rules: judged.map(rule => ({ ...view.rule(rule.rule_id), matched: rule.matched, reason: rule.reason })),
     ...audit.direction ? { direction: audit.direction } : {},
-    ...thread ? { threadTitle: threadTitle(store, thread) } : {}, preview: texts.join(' / '),
+    ...thread ? { threadTitle: threadTitle(store, thread) } : {}, preview: triggers.map(trigger => preview(trigger.text)).join(' / '),
     ticketTitle: decision.ticketId ? store.tickets.get(decision.ticketId)?.title : undefined }
 }
 export type DecisionView = ReturnType<typeof decisionView>

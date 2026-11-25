@@ -1,4 +1,5 @@
 /** Pull request binding, lifecycle observation, and terminal IM notification helpers. */
+import { recordPull } from './review-evidence.ts'
 import { z } from 'zod'
 import { key, liveTicket, type Follow, type OutboundMessage, type ThreadFact, type Ticket } from '../core/index.ts'
 import type { Deployment, RepositoryPlatform } from '../deployment.ts'
@@ -8,13 +9,25 @@ import { githubPage, SOURCE, UserSchema } from './github-trigger.ts'
 
 const PullSchema = z.looseObject({
   title: z.string().optional(), state: z.string(), html_url: z.string(), user: UserSchema,
-  body: z.string().nullish(), created_at: z.string().optional(),
+  additions: z.number().optional(), deletions: z.number().optional(), body: z.string().nullish(), created_at: z.string().optional(),
   merged: z.boolean().optional(), merged_at: z.string().nullish(), closed_at: z.string().nullish(), auto_merge: z.unknown().optional(),
   head: z.looseObject({ sha: z.string(), ref: z.string(), repo: z.looseObject({ full_name: z.string() }).nullish() }),
 })
 export type Pull = z.infer<typeof PullSchema> & { number: number }
 export const readPull = async (ctx: SourceContext, number: number, signal?: AbortSignal): Promise<Pull> =>
   ({ ...await ctx.commands.withSignal(signal).api(PullSchema, `pulls/${number}`), number })
+function recordObservedPull(ctx: SourceContext, pr: Pull): void {
+  const state = pr.merged || pr.merged_at || pr.state === 'merged' ? 'merged' : pr.state === 'closed' ? 'closed' : 'open'
+  recordPull(ctx, pr.html_url, { head: pr.head.sha, state, title: pr.title,
+    ...(pr.created_at && { openedAt: pr.created_at }), closedAt: pr.merged_at ?? pr.closed_at ?? undefined,
+    ...(pr.additions !== undefined && pr.deletions !== undefined && { lines: pr.additions + pr.deletions }) }, new Date().toISOString())
+}
+const ListedPullSchema = PullSchema.extend({ number: z.number().int().positive() })
+/** GitCode includes full PR objects in its combined Issue stream, including terminal and agent-authored PRs. */
+export function recordListedPull(ctx: SourceContext, value: unknown) {
+  const parsed = ListedPullSchema.safeParse(value)
+  if (parsed.success) recordObservedPull(ctx, parsed.data)
+}
 const pullNumber = (thread: string): number | undefined => thread.startsWith(`${SOURCE}:`) ? Number(thread.slice(SOURCE.length + 1)) : undefined
 export const pullsOf = (ticket: Pick<Ticket, 'follows'>, open = false): number[] =>
   (ticket.follows ?? []).filter(item => !open || !item.closed).flatMap(item => pullNumber(item.thread) ?? [])
@@ -55,6 +68,7 @@ export function claimPull(ctx: SourceContext, ticketId: string, pr: Pull): strin
  * @returns whether the PR has ended.
  */
 export async function observePull(ctx: SourceContext, pr: Pull): Promise<boolean> {
+  recordObservedPull(ctx, pr)
   const ended = pr.state === 'closed' || !!pr.merged
   if (ended) closePull(ctx, pr)
   else {
@@ -69,6 +83,7 @@ export async function observePull(ctx: SourceContext, pr: Pull): Promise<boolean
 }
 function bind(ctx: SourceContext, ticketId: string, pr: Pull, own: boolean): void {
   ctx.atomic(() => {
+    recordObservedPull(ctx, pr)
     ctx.tickets.bindThread(ticketId, { source: SOURCE, id: String(pr.number) }, own)
     ctx.threads.patch(`github:${pr.number}`, { number: pr.number, isPr: true, url: pr.html_url, prAuthor: pr.user.login })
   })

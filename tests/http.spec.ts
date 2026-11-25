@@ -1,4 +1,9 @@
 import { expect, it } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Store } from '../src/app/store.ts'
+import { KV } from '../src/kv.ts'
 import { z } from 'zod'
 import { registerHttp } from '../src/app/http.ts'
 import { PromptConflict } from '../src/app/prompts.ts'
@@ -159,4 +164,19 @@ it('routes update operations and preserves structured release failures for the p
   expect(await call('POST', 'update/apply', { tag: 'v0.2.0' })).toEqual({ status: 500,
     body: { error: 'Host installation failed (failed): pnpm rejected it',
       update: { code: 'install-failed', tgzPath: '/tmp/dsh-superagent.tgz', diagnostic: 'pnpm rejected it' } } })
+})
+
+it('serves current review evidence and rejects stale or cross-origin panel writes', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'review-ops-http-'))
+  const store = new Store(join(dir,'db.sqlite'))
+  const url = 'https://gitcode.com/acme/widget/merge_requests/9'
+  try {
+    const call = serve({store})
+    store.set(KV.review.pulls(url), {url, head:'c1', state:'open', openedAt:'2026-11-01'})
+    const input = {url, head:'c1', revision:0, sample:{minutes:5,evidence:'PR discussion'}}
+    expect((await call('PUT','review-operations/sample',input,{origin:'https://elsewhere.test'})).status).toBe(403)
+    expect((await call('PUT','review-operations/sample',input)).body).toEqual({revision:1})
+    expect((await call('PUT','review-operations/sample',input)).status).toBe(409)
+    expect((await call('GET','review-operations')).body).toEqual([expect.objectContaining({url,assessment:{head:'c1',revision:1,sample:input.sample}})])
+  } finally { store.close(); rmSync(dir,{recursive:true,force:true}) }
 })

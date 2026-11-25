@@ -31,6 +31,9 @@ type Delivery = 'injected' | 'pending'
 
 export interface Api {
   'GET state': { response: StateView }
+  'GET review-operations': { response: import('../review-operations.ts').ReviewRow[] }
+  'PUT review-operations/replay': { body: import('../review-operations.ts').ReplayResult; response: { revision: number } }
+  'PUT review-operations/sample': { body: { url: string; head: string; revision: number; sample: import('../review-operations.ts').ReviewSample }; response: { revision: number } }
   'GET overview': { response: OverviewView }
   'GET search': { query: { q: string }; response: SearchView }
   'GET sources': { response: SourceStatusView[] }

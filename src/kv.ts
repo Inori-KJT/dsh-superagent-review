@@ -2,6 +2,7 @@
  * Typed key-value store keys and key families grouped by the single component that owns and writes each family.
  * Readers and writers refer to a record by its entry here so each key is spelled once with its value type.
  */
+import type { ObservedPull, VerificationEvidence, SampleRecord, ReplayResult } from './review-operations.ts'
 import type { PromptVersion } from './app/prompts.ts'
 import type { SettingsVersion } from './app/store.ts'
 import type { SettingsSave } from './policy.ts'
@@ -20,6 +21,7 @@ export function family<V, A extends unknown[] = [string]>(prefix: string, format
 }
 
 export const KV = {
+  review: { replay: family<ReplayResult>('review-replay:'), pulls: family<ObservedPull>('review-pull:'), runs: family<VerificationEvidence>('review-run:'), samples: family<SampleRecord>('review-sample:') },
   /** Store: current database schema version. */
   store: { schema: record<number>('schema') },
   /** Settings: current revision, per-block revision, and saved settings snapshots (including the current one). */

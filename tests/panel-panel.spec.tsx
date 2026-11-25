@@ -45,7 +45,7 @@ it('returns to the exact page after a remount of the main panel', async () => {
 
 it('shows domain terms in the interface language only and lists both languages in the (?) glossary', async () => {
   await mount(en)
-  expect(all('[role="tab"]').map(tab => tab.textContent)).toEqual(['Overview', 'Source', 'Trigger', 'Eval', 'Execution', 'Settings'])
+  expect(all('[role="tab"]').map(tab => tab.textContent)).toEqual(['Overview', 'Review operations', 'Source', 'Trigger', 'Eval', 'Execution', 'Settings'])
   await click('Glossary')
   const dialog = document.querySelector('[role="dialog"]')!
   const row = [...dialog.querySelectorAll('tr')].find(item => item.textContent?.startsWith('Ticket'))!
@@ -90,4 +90,16 @@ it('shows the answer to the latest search only', async () => {
   expect(all('.dt-search-results .dt-row-title').map(title => title.textContent)).toEqual(['new message'])
   await act(async () => { release() }); await settle()
   expect(all('.dt-search-results .dt-row-title').map(title => title.textContent)).toEqual(['new message'])
+})
+
+it('opens the review cohort, drills into its denominator and retains the tab after remount', async () => {
+  server.reviewRows = [{ url: 'https://github.com/acme/lib/pull/3', head: 'abc', title: 'Check refresh', openedAt: new Date().toISOString(),
+    closedAt: new Date().toISOString(), state: 'merged', runs: [], assessment: { revision: 1, head: 'abc', sample: { minutes: 12 } } }]
+  await mount(en)
+  await click('Review operations')
+  expect(text()).toContain('12 / 12 (n=1)')
+  await click(all('.dt-review-metrics button').find(b => b.textContent?.includes('Blocker precision'))!)
+  expect(text()).toContain(en['review.empty'])
+  await remount(en)
+  expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('Review operations')
 })

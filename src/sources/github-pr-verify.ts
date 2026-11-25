@@ -2,6 +2,7 @@
  *  Each polling round lists the repository's open PRs, compares their head SHAs against a stored baseline, and
  *  submits the configured default pipeline for a new PR or a new push to one. PRs authored by the agent account
  *  are excluded: the worker Session already verifies those before delivery. Result comments go back on the PR. */
+import { recordPull, recordVerification } from './review-evidence.ts'
 import { z } from 'zod'
 import { key, type OutboundMessage } from '../core/index.ts'
 import { sameName } from '../infra/text.ts'
@@ -13,6 +14,7 @@ import type { PipelineRunStatus, SourceContext } from './host.ts'
 
 /** An open PR as `pulls?state=open` lists it; `head` (hence the SHA a push changes) may be absent on some platforms. */
 const PrSummarySchema = z.looseObject({
+  created_at: z.string().optional(), title: z.string().optional(),
   number: z.number().int().positive(),
   html_url: z.string(),
   user: z.looseObject({ login: z.string() }).nullish(),
@@ -84,6 +86,8 @@ export async function pollPrVerification(ctx: SourceContext, round: PrVerifyRoun
   const listed: Record<string, string> = {}
   const fresh: Array<{ pr: PrSummary; sha: string }> = []
   for (const pr of prs) {
+    recordPull(ctx, pr.html_url, { head: pr.head?.sha ?? '', state: 'open', ...(pr.title && { title: pr.title }),
+      ...(pr.created_at && { openedAt: pr.created_at }) }, round.started)
     // The worker Session verifies the agent's own delivery PRs before reporting; PR verification does not redo them.
     if (pr.user?.login && sameName(pr.user.login, login)) continue
     const sha = pr.head?.sha ?? ''
@@ -96,7 +100,7 @@ export async function pollPrVerification(ctx: SourceContext, round: PrVerifyRoun
     ctx.atomic(() => ctx.state.set(KV.github.prVerify, { prs: listed, runs: {} }))
     return
   }
-  const runs: Record<string, PrVerifyRun> = { ...stored.runs }
+  const submitted: Record<string, PrVerifyRun> = {}
   for (const { pr, sha } of fresh) {
     const branch = pr.head?.ref
     if (!branch) { log(`PR #${pr.number} lists no head ref; pipeline verification skipped`); continue }
@@ -106,8 +110,11 @@ export async function pollPrVerification(ctx: SourceContext, round: PrVerifyRoun
     try {
       const run = await pipeline.run(config.defaultPipeline, body)
       const pending: PrVerifyRun = { runId: run.runId, pipelineName: run.pipelineName, pr: pr.number, url: pr.html_url, sha, at: round.started }
-      runs[pending.runId] = pending
+      submitted[pending.runId] = pending
+      recordVerification(ctx, { ...pending, state: 'submitted' })
     } catch (error) {
+      if (reserved(error) || unavailable(error)) recordVerification(ctx, { url: pr.html_url, sha, at: round.started,
+        state: reserved(error) ? 'reserved' : 'unavailable' })
       if (unavailable(error)) {
         log(`pipeline verification of PR #${pr.number} could not run: ${String(error instanceof Error ? error.message : error)}`)
         continue // The SHA advances; the worker-facing prompt section documents the same degraded behavior.
@@ -123,8 +130,12 @@ export async function pollPrVerification(ctx: SourceContext, round: PrVerifyRoun
       else delete listed[String(pr.number)]
     }
   }
-  ctx.atomic(() => ctx.state.set(KV.github.prVerify, { prs: listed, runs }))
-  attach(ctx, Object.values(runs), round.signal, log)
+  const pending = ctx.atomic(() => {
+    const runs = { ...ctx.state.get(KV.github.prVerify)?.runs, ...submitted }
+    ctx.state.set(KV.github.prVerify, { prs: listed, runs })
+    return Object.values(runs)
+  })
+  attach(ctx, pending, round.signal, log)
 }
 
 /** Re-attaches (and registers) a waiter for each pending run exactly once per process. */
@@ -158,19 +169,23 @@ export async function waitForPrRun(ctx: SourceContext, run: PrVerifyRun, signal?
       try { status = await pipeline.status(run.runId); seen = true }
       catch (error) { log(`pipeline status of run ${run.runId} failed: ${String(error)}`) }
       if (status && (status.state === 'finished' || status.state === 'missing')) {
-        if (status.state === 'missing') comment(ctx, key('pr-verify-missing', run.runId), run.pr, run.url, prVerifyMissingText(run))
-        else {
+        if (status.state === 'missing') {
+          recordVerification(ctx, { ...run, state: 'missing' })
+          comment(ctx, key('pr-verify-missing', run.runId), run.pr, run.url, prVerifyMissingText(run))
+        } else {
           // The execution record's share content (run link) is an optional enhancement: a missing or failed
           // lookup degrades to the plain result comment rather than failing the comment itself.
           let share: { id: string; url: string } | null = null
           try { share = pipeline.share ? await pipeline.share(run.runId) : null }
           catch (error) { log(`pipeline share of run ${run.runId} failed: ${String(error)}`) }
+          recordVerification(ctx, { ...run, state: status.status === 'success' ? 'success' : 'failed', ...(share && { link: share.url }) })
           comment(ctx, key('pr-verify', run.runId), run.pr, run.url, prVerifyCommentText(run, status, share ?? undefined))
         }
         forget(ctx, run.runId)
         return
       }
       if (Date.now() - started >= cap) {
+        recordVerification(ctx, { ...run, state: 'timeout' })
         if (seen) comment(ctx, key('pr-verify-wait', run.runId), run.pr, run.url, prVerifyWaitText(run, Math.round(cap / 1000)))
         return
       }

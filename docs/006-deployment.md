@@ -96,8 +96,9 @@ Copy [examples/profile.cordis.patch.yml](../examples/profile.cordis.patch.yml) t
 | --- | --- | --- |
 | `stateDir` | yes | Absolute path: the database, the lock, the command shims in `worker-bin`, the agent's git configuration and, by default, the Ticket directories in `work`. Back it up before upgrades |
 | `promptMaxChars`, `admissionContextMaxPages`, `admissionContextTimeoutMs` | no | The largest saved prompt configuration, and how many Thread pages one assessment reads within what time |
+| `allowNonLoopbackManagement` | no | Allow management routes when the Web server binds a non-loopback address. Defaults to `false`; requires an active authentication service. Keep the authentication guard enabled for every network interface and port mapping that can reach the panel |
 
-After the first start, edit machine limits in **Settings → Deployment** or the DeepSeek Harness Plugin Manager. Changes apply without restart. `stateDir` cannot be changed there. Invalid values or unknown configuration keys prevent startup; the log identifies the key.
+After the first start, edit machine limits in **Settings → Deployment** or the DeepSeek Harness Plugin Manager. Changes apply without restart. `stateDir` and `allowNonLoopbackManagement` require a restart. Invalid values or unknown configuration keys prevent startup; the log identifies the key.
 
 ## Start and stop
 
@@ -163,7 +164,9 @@ Setup must succeed before polling or work starts. Overview lists missing require
 
 The panel uses a local HTTP API that agents can also call. `SETUP.md` uses it to save settings, and the service script reads `GET state`.
 
-Send requests to `http://127.0.0.1:<port>/orchestrator/api/` with `x-orchestrator-request: 1`. When a browser sends `Origin`, its host must match the request `Host`; both HTTP and HTTPS origins are accepted so trusted LAN addresses, port mappings and reverse proxies work. DSH's Connection validates trusted Hosts before these routes. A missing request marker or an `Origin` from another site receives 403.
+By default the management routes require a loopback Web server. An integrated profile that binds another local interface must set `allowNonLoopbackManagement: true` and provide an authentication service such as `dsh-auth-gate`; startup fails if either condition is missing. The setting protects configuration only—every exposed interface and port mapping must actually pass through that authentication guard.
+
+Send requests to the Web server's `/orchestrator/api/` path with `x-orchestrator-request: 1` (for example, `http://127.0.0.1:<port>/orchestrator/api/`). When a browser sends `Origin`, its host must match the request `Host`; both HTTP and HTTPS origins are accepted so trusted LAN addresses, port mappings and reverse proxies work. DSH's Connection validates trusted Hosts before these routes. A missing request marker or an `Origin` from another site receives 403.
 
 API saves have the panel's permissions. They can change execution environment and setup account fields, unlike saves made through the main Session's tools.
 

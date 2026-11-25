@@ -49,6 +49,23 @@ it('filters the Thread list by activity, and unsubscribes from a Thread page aft
   expect(server.requests.some(request => request.path === 'threads/feishu:oc_1:om_root/unsubscribe')).toBe(true)
 })
 
+it('groups trigger threads by repository, keeping their order within each group', async () => {
+  const widgets = { platform: 'gitcode', name: 'acme/widgets' } as const
+  server.threads = [
+    threadSummary({ key: 'github:42', source: 'github', repository: widgets, title: '#42 Fix login' }),
+    threadSummary(),
+    threadSummary({ key: 'github:17', source: 'github', repository: { platform: 'gitcode', name: 'acme/tools' }, title: '#17 Fix tools' }),
+    threadSummary({ key: 'github:51', source: 'github', repository: { ...widgets, name: 'ACME/Widgets' }, title: '#51 Fix labels' }),
+    threadSummary({ key: 'github:7', source: 'github', title: '#7 Legacy' }),
+  ]
+  await mount()
+  await click(zh['tab.trigger'])
+  expect(all('.dt-source-group .dt-section-title').map(title => title.textContent))
+    .toEqual(['GitCode · acme/widgets2', '飞书1', 'GitCode · acme/tools1', '未知仓库1'])
+  expect(all('.dt-source-group .dt-open').map(button => button.textContent))
+    .toEqual(['#42 Fix login', '#51 Fix labels', '这个文案好奇怪', '#17 Fix tools', '#7 Legacy'])
+})
+
 it('folds consecutive automated messages from one sender on a Thread, showing the newest with its text', async () => {
   const bot = (id: string, at: string) => trigger(id, at, { actor: { source: 'github', id: '' }, human: false,
     text: `CI of PR #42 at abc1234: 3 checks, 0 failed, ${id === 'b3' ? 0 : 1} running.`, preview: `CI ${id}` })

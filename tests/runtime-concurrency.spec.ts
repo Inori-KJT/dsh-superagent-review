@@ -198,7 +198,7 @@ it('lets a worker go on after a passing provider failure, three times, before it
     fail(busy)
     await vi.advanceTimersByTimeAsync(15_000)
     expect(h.deliveries.mock.calls.map(([call]) => call).filter(call => call.sessionId === one.sessionId).at(-1)!.text)
-      .toContain('Your last turn failed for a passing reason')
+      .toContain('上一轮因暂时性故障失败')
     expect(latestAssignment(ticket())?.report).toBeUndefined()
   } finally { vi.useRealTimers() }
   fail(busy); fail(busy)
@@ -210,7 +210,7 @@ it('lets a worker go on after a passing provider failure, three times, before it
 describe('a worker that goes on after a passing failure', () => {
   const busy = () => Object.assign(new Error('Service Unavailable'), { status: 503 })
   const told = (sessionId: string) => h.deliveries.mock.calls.map(([call]) => call)
-    .filter(call => call.sessionId === sessionId && call.text.includes('Your last turn failed for a passing reason'))
+    .filter(call => call.sessionId === sessionId && call.text.includes('上一轮因暂时性故障失败'))
   it('starts the count of passing failures again once its turn ends as turns do', async () => {
     const one = await h.acceptedTicket(feishu('1', '@bot 修一'))
     const agent = h.agents.get(one.sessionId)!
@@ -891,11 +891,11 @@ describe('the Executor\'s parts', () => {
     expect(execution).toEqual(expect.objectContaining({ name: 'fix-typo-ticket-01234' }))
     expect(execution).not.toHaveProperty('session')
     // The source Trigger goes with the assignment, so the text does not point at it.
-    expect(execution.assignment).toContain('Scope: the typo.')
+    expect(execution.assignment).toContain('范围：the typo。')
     expect(execution.assignment).not.toContain('trigger/tr1')
     expect(ticketExecution({ ...ticket, mandate: { ...ticket.mandate, strength: 'explicit' } } as Ticket,
       { kind: 'accept', title: 'Fix', scope: 'Fix', reason: 'r', name: 'fix-login', note: 'the login page' } as never, settings, '/state').assignment)
-      .toBe('Routing note (not the source request): the login page')
+      .toBe('分派备注（辅助理解来源请求）：the login page')
     // The worker's system prompt holds the limits an inferred Mandate sets, so the assignment does not repeat them.
     expect(execution.assignment).not.toContain(mandateInstructions(ticket.mandate))
     expect(execution.assignment).toContain('- Copy fixes (copy): Fix typos only.')
@@ -917,14 +917,14 @@ describe('the Executor\'s parts', () => {
     const changed = inputMessage({ id: 'i3', kind: 'policy-changed', at: '', from: 'v1', to: 'v2', effect: { requesterAllowed: false,
       requester: { source: 'github', id: 'ci-bot' },
       rules: [{ id: 'copy', name: 'Copy fixes', change: 'changed', instruction: 'Fix typos only.' }, { id: 'visual', name: 'Visual', change: 'disabled' }] } })!
-    expect(changed).toContain('Rule Copy fixes (copy), which this ticket was accepted under, changed. Keep the remaining work within it as it reads now: Fix typos only.')
-    expect(changed).toContain('Rule Visual (visual), which this ticket was accepted under, no longer applies')
+    expect(changed).toContain('本工单依据的规则 Copy fixes（copy）已变更。剩余工作须遵循更新后的规则：Fix typos only.')
+    expect(changed).toContain('本工单依据的规则 Visual（visual）已停用')
     // The sender is named, a bot as a person.
-    expect(changed).toContain('The sender this ticket is for, ci-bot on github, may no longer start work here')
+    expect(changed).toContain('发起人 ci-bot（github）已无权在此发起工作')
     expect(changed).not.toContain('person')
     expect(changed).not.toContain('v2')
     const mode = inputMessage({ id: 'i6', kind: 'policy-changed', at: '', from: 'v1', to: 'v2', effect: { proactive: false } })!
-    expect(mode).toContain('Work inferred from a rule is no longer accepted, as the accept mode is no longer auto')
+    expect(mode).toContain('接收模式已退出 auto，不再接收由规则推断的工作')
     expect(mode).not.toContain('sender')
     expect(inputMessage({ id: 'i5', kind: 'resumed', at: '', triggerId: 'tr2' })).not.toContain('tr2')
     expect(inputMessage({ id: 'i4', kind: 'reopen', at: '' } as never)).toBeUndefined()

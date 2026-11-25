@@ -152,8 +152,19 @@ function PromptTextarea({ label, value, onChange }: { label: string; value: stri
       element.style.height = 'auto'
       element.style.height = `${element.scrollHeight}px`
     }
+    const element = textarea.current
+    let width = element?.clientWidth
+    const observer = element && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => {
+      if (element.clientWidth === width) return
+      width = element.clientWidth
+      resize()
+    }) : undefined
+    if (element) observer?.observe(element)
     window.addEventListener('resize', resize)
-    return () => window.removeEventListener('resize', resize)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', resize)
+    }
   }, [])
   return <textarea ref={textarea} className="dt-textarea dt-mono dt-editor" spellCheck={false} aria-label={label} value={value}
     onChange={event => onChange(event.target.value)} />

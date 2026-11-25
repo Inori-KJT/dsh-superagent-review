@@ -4,7 +4,7 @@ import { THREAD_FILTERS, type ThreadFilter } from '../app/api.ts'
 import { usePoll } from './api.ts'
 import { Pill } from './controls.tsx'
 import { usePanel } from './provider.tsx'
-import { ThreadLine } from './rows.tsx'
+import { SourceGroup, ThreadLine, groupBySource } from './rows.tsx'
 import { Hint, LoadMore, LoadState, StatusHead } from './widgets.tsx'
 
 export function TriggerStatus({ filter }: { filter: ThreadFilter }) {
@@ -20,7 +20,9 @@ export function TriggerStatus({ filter }: { filter: ThreadFilter }) {
         onClick={() => go(value)}>{t(`threadFilter.${value}`)}</Pill>)}
     </div>
     <LoadState error={error} loading={!data} />
-    {data && (data.items.length ? <ul className="dt-list">{data.items.map(thread => <ThreadLine key={thread.key} thread={thread} />)}</ul>
+    {data && (data.items.length ? groupBySource(data.items).map(group => <SourceGroup key={group.key}
+      source={group.source} repository={group.repository} count={group.items.length}><ul className="dt-list">{group.items.map(thread => <ThreadLine key={thread.key}
+        thread={thread} />)}</ul></SourceGroup>)
       : <Hint>{t('threadsNone')}</Hint>)}
     {data?.next_offset != null && <LoadMore onMore={() => setLimit(limit + 20)} />}
   </>

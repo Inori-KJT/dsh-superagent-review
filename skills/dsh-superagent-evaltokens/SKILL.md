@@ -1,6 +1,6 @@
 ---
 name: dsh-superagent-evaltokens
-description: Use EvalTokens HTTP APIs to discover saved evaluation, performance and fault tasks, start authorized runs, poll status and inspect results.
+description: 通过 EvalTokens HTTP API 查找已保存的评估、性能和故障任务，发起已授权的运行、查询状态并查看结果。
 ---
 
 # EvalTokens API

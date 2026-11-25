@@ -7,7 +7,7 @@ import { SettingsSchema } from '../src/policy.ts'
 import { SourceRegistry } from '../src/sources/registry.ts'
 import { feishuKind } from '../src/sources/feishu.ts'
 import { githubKind } from '../src/sources/github.ts'
-import { snapshot, threadSummary, ticketSummary, triggerView } from '../src/app/views/records.ts'
+import { decisionView, snapshot, threadSummary, ticketLine, ticketSummary, triggerView } from '../src/app/views/records.ts'
 import { basisFacts, ticketDetail } from '../src/app/views/tickets.ts'
 import { threadDetail } from '../src/app/views/threads.ts'
 import { droppedReplies, sourcesStatus } from '../src/app/views/sources.ts'
@@ -19,7 +19,7 @@ import { feishuLink } from '../src/sources/feishu-channel.ts'
 import { feishuChannel, feishuTriggerId } from '../src/sources/feishu-trigger.ts'
 import { githubLink } from '../src/sources/github-channel.ts'
 import { githubChannel } from '../src/sources/github-trigger.ts'
-import { followupOwners, type ChannelRef } from '../src/core/index.ts'
+import { followupOwners, type ChannelRef, type Decision } from '../src/core/index.ts'
 
 let directory: string
 let store: Store
@@ -341,4 +341,27 @@ it('projects persisted runtime after reopening the database without counting idl
   store.close()
   store = new Store(join(directory, 'orchestrator.sqlite'))
   expect(ticketSummary(store.tickets.get('runtime')!).runtime).toEqual({ elapsedMs: 20_000, active: false, incomplete: false })
+})
+
+it('projects repository origins from stored trigger links for all three stages', () => {
+  const host = views()
+  const github = { source: 'github', id: '42' }
+  const thread = { key: 'github:42', ref: github, createdAt: at, subscriptions: ['t1'], correlated: [], pending: [],
+    meta: { url: 'https://github.com/other/current/issues/42' } }
+  store.threads.save(thread)
+  const url = 'https://gitcode.com/acme/widgets/merge_requests/42#note_8'
+  const origin = { ...message('origin', github), threads: [github], channel: githubChannel(42, url) }
+  store.triggers.save(origin)
+  live('t1')
+  const ticket = { ...store.tickets.get('t1')!, origin: { triggerId: origin.id, triggerIds: [origin.id] } }
+  ticket.mandate.actor = github
+  const decision: Decision = { id: 'd1', evalId: 'e', threadKey: thread.key, triggerIds: [origin.id], policyVersion: 'v', at,
+    kind: 'stop', reason: [], strength: 'explicit', ticketId: ticket.id }
+  const view = snapshot(host)
+  const expected = { platform: 'gitcode', name: 'acme/widgets' }
+  expect(threadSummary(view, thread).repository).toEqual(expected)
+  expect(decisionView(view, decision).repository).toEqual(expected)
+  expect(ticketLine(view, ticket).repository).toEqual(expected)
+  expect(ticketLine(view, { ...ticket, origin: { triggerId: 'missing', triggerIds: [] },
+    channels: [githubChannel(42, 'https://github.com/other/current/issues/42')] }).repository).toBeUndefined()
 })

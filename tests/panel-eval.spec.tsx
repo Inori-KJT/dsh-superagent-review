@@ -4,9 +4,21 @@ import { act } from 'react'
 import { expect, it } from 'vitest'
 import { en, zh } from '../src/client/locales.ts'
 import { usePanel, mount, remount, settle, all, find, tab, click, type, text, field } from './fixtures/panel.tsx'
-import { server } from './fixtures/panel-server.ts'
+import { acceptDecision, server } from './fixtures/panel-server.ts'
 
 usePanel()
+
+it('separates assessments for the same repository name on different platforms', async () => {
+  const decision = acceptDecision()
+  server.decisions = [decision,
+    { ...decision, id: 'd2', source: 'github', repository: { platform: 'gitcode', name: 'acme/widgets' } },
+    { ...decision, id: 'd3', source: 'github', repository: { platform: 'github', name: 'acme/widgets' } }]
+  await mount()
+  await click(zh['tab.eval'])
+  expect(all('.dt-source-group .dt-section-title').map(title => title.textContent))
+    .toEqual(['飞书1', 'GitCode · acme/widgets1', 'GitHub · acme/widgets1'])
+})
+
 it('opens the Decisions under Policy from the flow line with their reasons, Decisions that start work first, filterable by kind',
   async () => {
   await mount()

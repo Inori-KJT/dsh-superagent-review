@@ -295,7 +295,7 @@ it('leaves a follow-up to its ticket\'s worker after the main Session drops the 
 })
 
 it('tells a worker it may hand back a message beyond its ticket or for another one, also when the message resumed it', async () => {
-  expect(inputMessage({ id: 'r', kind: 'resumed', triggerId: 't', at: '' })).toContain('hand it back with orchestrator_trigger_handback')
+  expect(inputMessage({ id: 'r', kind: 'resumed', triggerId: 't', at: '' })).toContain('用 orchestrator_trigger_handback 交回')
   h = await startRuntime()
   const { sessionId } = await h.acceptedTicket(feishu('1', '@bot 修一下回归'))
   expect((h.tools.get(sessionId)!.get('orchestrator_trigger_handback') as unknown as { description: string }).description)

@@ -1,11 +1,36 @@
 /** Shared list rows for Tickets, Threads, and Decisions, plus Source fact chips and automated-message run folding. */
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
+import type { RepositoryOrigin } from '../app/views/records.ts'
 import type { DecisionRow, ThreadFacts, ThreadRow, TicketRow } from './api.ts'
 import { Icon, Tag } from './controls.tsx'
 import { decisionMark, threadMark, ticketMark } from './marks.ts'
 import { usePanel } from './provider.tsx'
 import { actorName, localized, readableMarkers, reasonLabel, valueLabel } from './text.ts'
-import { ActionLink, AgentRuntime, ConfirmButton, LabelValue, SessionButton, StageMark, When } from './widgets.tsx'
+import { ActionLink, AgentRuntime, ConfirmButton, LabelValue, Section, SessionButton, StageMark, When } from './widgets.tsx'
+
+interface StageSource { source: string; repository?: RepositoryOrigin | undefined }
+
+/** Shows the platform and originating repository above its stage records. */
+export function SourceGroup({ source, repository, children, count }: StageSource & { children: ReactNode; count: number }) {
+  const { t } = usePanel()
+  const title = repository ? `${valueLabel(t, 'source', repository.platform)} · ${repository.name}`
+    : valueLabel(t, 'source', source === 'github' ? 'repositoryUnknown' : source)
+  return <div className="dt-source-group" data-source={source}><Section title={title} count={count}>{children}</Section></div>
+}
+
+/** Keeps each repository together while preserving the response order within and between groups. */
+export function groupBySource<T extends StageSource>(items: readonly T[]) {
+  const groups = new Map<string, StageSource & { key: string; items: T[] }>()
+  for (const item of items) {
+    const source = item.source || 'unknown'
+    const repository = item.repository
+    const key = repository ? `${repository.platform}:${repository.name.toLowerCase()}` : source
+    const group = groups.get(key)
+    if (group) group.items.push(item)
+    else groups.set(key, { key, source, repository, items: [item] })
+  }
+  return [...groups.values()]
+}
 
 export function TicketLine({ ticket, question, onChanged, context }: {
   ticket: TicketRow; question?: boolean; onChanged?: () => Promise<void>; context?: boolean

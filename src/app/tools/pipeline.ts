@@ -3,9 +3,11 @@
  * `worktable-pipeline` cordis service (no HTTP, no authentication), and fall back to the worktable
  * web API over HTTP with the dedicated `pipeline.auth` account when the service is unavailable.
  */
+import { verificationNodeTargets } from '../../pipeline-nodes.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
 import type { Settings } from '../../policy.ts'
+import type { PipelineNodeOption } from '../api.ts'
 import { tool, type Tool } from './tool.ts'
 import { WorktableWebApi } from './worktable-http.ts'
 
@@ -44,9 +46,8 @@ export interface WorktablePipelineService {
   status(runId: string): Promise<PipelineStatus>
   log(runId: string, stageId: string, opts?: { revision?: number; sinceEnd?: number; tailLines?: number }): Promise<{ text?: string; append?: string; baseLen: number; endLen: number; truncated: boolean; revision: number } | null>
   cancel(runId: string): Promise<{ ok: boolean; state: 'queued' | 'running' | 'missing' | 'forbidden' }>
-  /** Node (environment) list for the panel's default-target picker. Optional because the worktable's own service
-   *  does not provide it yet: when absent, the HTTP fallback's `/api/worktable/pipeline` config read serves it. */
-  environments?(): Promise<Array<{ id: string; name: string; ip?: string }>>
+  /** Selectable nodes and the run holding each lease. Older services may omit this method. */
+  environments?(): Promise<PipelineNodeOption[]>
   /** Execution-record share info, mirroring the worktable page's 执行记录 → 分享: `id` prefers the record's
    *  global sequence number (`no`), `url` is absolute when the worktable's externalAccess is configured and a
    *  site-relative path otherwise (resolved against `pipeline.baseUrl` by the caller). Optional: worktable
@@ -137,18 +138,23 @@ class HttpPipelineBackend extends WorktableWebApi implements WorktablePipelineSe
     return { ok: true, created: !current, pipeline: stamped }
   }
 
-  /** Node (environment) list from the same pipeline config read. The worktable entries also carry SSH credentials
-   *  (`user`/`pass`); only id/name/ip are returned so the panel never sees them. */
-  async environments(): Promise<Array<{ id: string; name: string; ip?: string }>> {
-    const data = await this.json(await this.request('/api/worktable/pipeline', { method: 'GET' }), 'Pipeline node list')
-    const config = data && data.config && typeof data.config === 'object' ? data.config : {}
-    const environments = Array.isArray(config.environments) ? config.environments : []
+  /** The current endpoint only exposes node identities and lease owners. For older worktables,
+   *  project the general config onto the same allowlist and leave occupancy unknown. */
+  async environments(): Promise<PipelineNodeOption[]> {
+    const response = await this.request('/api/worktable/pipeline/verification-nodes')
+    const legacy = response.status === 404
+    const data = legacy
+      ? await this.json(await this.request('/api/worktable/pipeline'), 'Pipeline node list')
+      : await this.json(response, 'Verification nodes')
+    const environments = legacy ? data?.config?.environments : data
+    if (!Array.isArray(environments)) throw new Error('Invalid pipeline node list')
     return environments
       .filter((e: any) => e && typeof e.id === 'string' && e.id)
       .map((e: any) => ({
         id: e.id,
         name: typeof e.name === 'string' && e.name ? e.name : e.id,
         ...(typeof e.ip === 'string' && e.ip ? { ip: e.ip } : {}),
+        ...(!legacy && (e.runId === null || typeof e.runId === 'string') ? { runId: e.runId } : {}),
       }))
   }
 
@@ -267,9 +273,8 @@ export class PipelineClient {
     return this.via(backend => typeof backend.save === 'function' ? backend.save(pipeline, { by })
       : Promise.reject(new Error('This tokens-worktable version cannot save pipeline definitions (update the tokens-worktable plugin).')))
   }
-  /** Node list for the panel: the in-process service when it exposes `environments()` (current worktable
-   *  versions do not), else the HTTP fallback, else {@link PipelineUnavailableError}. */
-  environments(): Promise<Array<{ id: string; name: string; ip?: string }>> {
+  /** Read node occupancy directly from the worktable managing the leases, including after a panel reload. */
+  environments(): Promise<PipelineNodeOption[]> {
     const svc = this.service()
     if (svc && typeof svc.environments === 'function') return svc.environments()
     const http = this.http()
@@ -395,8 +400,8 @@ export function pipelineTools(pipeline: PipelineClient, defaults: () => Settings
         const body: Record<string, unknown> = {}
         if (args.branch) body.branch = args.branch
         if (args.presets) body.presets = args.presets
-        const environments = args.environments ?? (config.defaultEnvironments.length ? config.defaultEnvironments : undefined)
-        if (environments) body.environmentIds = environments
+        if (args.environments) body.environmentIds = args.environments
+        else Object.assign(body, verificationNodeTargets(config.defaultEnvironments))
         const strategy = args.strategy ?? config.defaultStrategy
         if (strategy) body.strategy = strategy
         let run: PipelineRun

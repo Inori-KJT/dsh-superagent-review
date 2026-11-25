@@ -25,7 +25,7 @@ interface Paged { offset?: number; limit?: number }
 /** One selectable worktable pipeline in the Execution settings. */
 export interface PipelineOption { id: string; name: string; stageCount: number }
 /** One worktable node (environment) selectable as a default run target in the Execution settings. */
-export interface PipelineNodeOption { id: string; name: string; ip?: string }
+export interface PipelineNodeOption { id: string; name: string; ip?: string; runId?: string | null }
 /** Whether a context update was already injected into the main Session or is still pending delivery. */
 type Delivery = 'injected' | 'pending'
 

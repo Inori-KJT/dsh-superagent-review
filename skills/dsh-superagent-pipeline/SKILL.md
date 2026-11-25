@@ -26,7 +26,7 @@ description: 通过工作台流水线查找或创建定义、提交运行、查�
 
 pipeline_run 参数：pipeline、branch、presets、environments、strategy。未传 pipeline 只选面板配置的 defaultPipeline，不会自动选列表首项；验证新定义时显式传其 id，避免跑成另一条默认流水线。
 
-节点与策略优先级为：调用参数 > 面板 defaultEnvironments/defaultStrategy（非空时）> 流水线 defaults。branch/presets 未传时取流水线 defaults。environments 使用节点 id，显式 `[]` 表示不选节点；presets 显式 `[]` 表示不添加预设任务。repositoryId/weightsPath 应保存在定义 defaults 中，pipeline_run 不接受这两个参数。不选节点仍可能执行宿主脚本和全局清理任务，不能据此断言没有副作用。
+节点与策略优先级为：调用参数 > 面板 defaultEnvironments/defaultStrategy（非空时）> 流水线 defaults。branch/presets 未传时取流水线 defaults。省略 environments 时，面板配置的多个节点是候选池，每次验证在一个节点上运行。全部占用时，任务进入流水线队列，任一候选节点释放后开跑。显式 environments 使用节点 id，显式 `[]` 表示不选节点；presets 显式 `[]` 表示不添加预设任务。repositoryId/weightsPath 应保存在定义 defaults 中，pipeline_run 不接受这两个参数。不选节点仍可能执行宿主脚本和全局清理任务，不能据此断言没有副作用。
 
 拿到 runId/accepted 仅表示入队。记录它，用 pipeline_wait 等待；timeout_seconds 为 1–1800，省略时取面板 waitTimeoutSeconds。不要循环轮询 pipeline_status。timeout:true 或 aborted:true 只代表本次等待结束，不代表运行失败或取消；需要继续时对同一 runId 再 wait，不要重复 pipeline_run。提交时断网、结果不明则先核对执行记录，避免重复执行。
 

@@ -207,6 +207,21 @@ it('toggles several default nodes in the nodes picker, keeps the list open, and 
   expect(saved?.body).toMatchObject({ value: { defaultEnvironments: ['node-a', 'node-c'] } })
 })
 
+it('shows the current run and refreshes released verification nodes without discarding the selection', async () => {
+  server.settings.pipeline.defaultEnvironments = ['node-a', 'node-b']
+  server.nodes = server.nodes.map(node => ({ ...node, runId: node.id === 'node-a' ? 'run-42' : null }))
+  await mount()
+  await click(zh['tab.execution'])
+  await click(find(zh['tab.settings'], '.dt-status-head button'))
+  const chips = () => all('.dt-node-chip').map(chip => chip.textContent)
+  expect(chips()[0]).toContain('占用中 · run-42')
+  expect(chips()[1]).toContain('空闲')
+  server.nodes[0]!.runId = null
+  await click(zh.pipelineNodesReload)
+  expect(chips()[0]).toContain('空闲')
+  expect(chips()).toHaveLength(2)
+})
+
 it('removes a default node with its chip, including one the node list no longer knows', async () => {
   server.settings = { ...server.settings, pipeline: { ...server.settings.pipeline, defaultEnvironments: ['node-b', 'gone-node'] } }
   await mount()

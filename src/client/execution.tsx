@@ -174,7 +174,7 @@ export function ExecutionSettings() {
             <Switch checked={pipelineValue.verification} label={t('pipelineVerifyEnabled')}
               onChange={checked => editPipeline({ verification: checked })} />
           </Field>
-          {pipelineValue.verification && <>
+          {(pipelineValue.verification || pipelineValue.prVerification) && <>
             <PipelineDefaultField value={pipelineValue.defaultPipeline}
               onChange={defaultPipeline => editPipeline({ defaultPipeline })} />
             <PipelineNodesField value={pipelineValue.defaultEnvironments}

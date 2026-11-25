@@ -1,3 +1,4 @@
+import { verificationNodeTargets } from '../pipeline-nodes.ts'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { Engine, Ticket } from '../core/index.ts'
@@ -257,7 +258,7 @@ export class PrWorkflow {
       this.save({ ...job, pipeline: intent })
       const run = await port.run(check.id, {
         branch: job.head,
-        ...(check.environments.length ? { environmentIds: check.environments } : {}),
+        ...verificationNodeTargets(check.environments),
         ...(check.strategy ? { strategy: check.strategy } : {}),
       })
       if (!this.current(job)) return false

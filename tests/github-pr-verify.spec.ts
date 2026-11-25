@@ -167,7 +167,7 @@ describe('github PR verification', () => {
     await pollPrVerification(h, round())
     stubGithub({ pulls: [pr(7)] })
     await pollPrVerification(h, round())
-    expect(p.run).toHaveBeenCalledWith('pl-1', { branch: 'fix-7', environmentIds: ['node-a', 'node-b'], strategy: 'xds-1' })
+    expect(p.run).toHaveBeenCalledWith('pl-1', { branch: 'fix-7', environmentIds: ['node-a'], alternativeEnvironmentIds: ['node-b'], strategy: 'xds-1' })
     await vi.waitFor(() => expect(h.sent).toHaveLength(1))
   })
 

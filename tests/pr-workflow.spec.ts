@@ -188,7 +188,7 @@ it('keeps a worktable submission durable, reconciles ambiguous submissions expli
   const settings = h.runtime.store.settings()
   h.runtime.store.saveSettings({
     ...settings,
-    pipeline: { ...settings.pipeline, verification: true, defaultPipeline: 'smoke' },
+    pipeline: { ...settings.pipeline, verification: true, defaultPipeline: 'smoke', defaultEnvironments: ['A', 'B'] },
   })
   const run = vi.spyOn(PipelineClient.prototype, 'run').mockRejectedValueOnce(new Error('Lost response')).mockResolvedValue({
     ok: true,
@@ -211,7 +211,7 @@ it('keeps a worktable submission durable, reconciles ambiguous submissions expli
   const retry = 'review-operations/' + s.ticket.id + '/retry-pipeline'
   expect((await h.api('POST', retry, { challenge: s.workflow().challenge })).status).toBe(200)
   expect(await s.step()).toMatchObject({ pipeline: { runId: 'run-1', state: 'running' } })
-  expect(run).toHaveBeenLastCalledWith('smoke', { branch: s.pr.head.sha })
+  expect(run).toHaveBeenLastCalledWith('smoke', { branch: s.pr.head.sha, environmentIds: ['A'], alternativeEnvironmentIds: ['B'] })
   expect(await s.step()).toMatchObject({ pipeline: { state: 'running' } })
   expect(await s.step()).toMatchObject({ phase: 'approval', pipeline: { state: 'passed' }, approvals: [] })
   expect(status).toHaveBeenCalledWith('run-1')

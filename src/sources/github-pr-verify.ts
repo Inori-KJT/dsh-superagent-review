@@ -2,6 +2,7 @@
  *  Each polling round lists the repository's open PRs, compares their head SHAs against a stored baseline, and
  *  submits the configured default pipeline for a new PR or a new push to one. PRs authored by the agent account
  *  are excluded: the worker Session already verifies those before delivery. Result comments go back on the PR. */
+import { verificationNodeTargets } from '../pipeline-nodes.ts'
 import { recordPull, recordVerification } from './review-evidence.ts'
 import { z } from 'zod'
 import { key, type OutboundMessage } from '../core/index.ts'
@@ -104,8 +105,7 @@ export async function pollPrVerification(ctx: SourceContext, round: PrVerifyRoun
   for (const { pr, sha } of fresh) {
     const branch = pr.head?.ref
     if (!branch) { log(`PR #${pr.number} lists no head ref; pipeline verification skipped`); continue }
-    const body: Record<string, unknown> = { branch }
-    if (config.defaultEnvironments.length) body.environmentIds = [...config.defaultEnvironments]
+    const body: Record<string, unknown> = { branch, ...verificationNodeTargets(config.defaultEnvironments) }
     if (config.defaultStrategy) body.strategy = config.defaultStrategy
     try {
       const run = await pipeline.run(config.defaultPipeline, body)

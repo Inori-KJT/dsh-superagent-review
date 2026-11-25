@@ -518,7 +518,7 @@ describe('pipeline selection', () => {
     const run = runTool(client, { defaultEnvironments: ['node-a', 'node-b'], defaultStrategy: 'xds-1.2' })
     await run({ pipeline: 'pl-1' })
     expect(service.calls.filter(call => call.startsWith('run:')))
-      .toEqual(['run:pl-1:{"environmentIds":["node-a","node-b"],"strategy":"xds-1.2"}:superagent'])
+      .toEqual(['run:pl-1:{"environmentIds":["node-a"],"alternativeEnvironmentIds":["node-b"],"strategy":"xds-1.2"}:superagent'])
   })
 
   it('prefers the call\'s environments and strategy over the configured defaults, and an explicit empty environment list wins too', async () => {
@@ -643,6 +643,7 @@ describe('node list', () => {
   it('falls back to the HTTP config read when the in-process service provides no environments (current worktable shape)', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
+      if (url.endsWith('/verification-nodes')) return jsonResponse(404, {})
       if (url.endsWith('/auth/login')) return new Response(null, { status: 302, headers: { 'set-cookie': 'dsh_auth_x=tok; Path=/' } })
       expect(url.endsWith('/api/worktable/pipeline')).toBe(true)
       return jsonResponse(200, { config: { environments: [{ id: 'node-a' }] } })
@@ -652,9 +653,20 @@ describe('node list', () => {
     expect(await client.environments()).toEqual([{ id: 'node-a', name: 'node-a' }])
   })
 
+  it('reads active and idle leases from the verification endpoint and strips unrelated fields', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/auth/login')) return new Response(null, { status: 302, headers: { 'set-cookie': 'sid=tok' } })
+      expect(String(input)).toMatch(/verification-nodes$/)
+      return jsonResponse(200, [{ id: 'A', runId: 'r1', pass: 'unused' }, { id: 'B', runId: null }])
+    }))
+    const client = new PipelineClient(fakeCtx(), () => settings({ auth: { username: 'bot', password: 'secret' } }))
+    expect(await client.environments()).toEqual([{ id: 'A', name: 'A', runId: 'r1' }, { id: 'B', name: 'B', runId: null }])
+  })
+
   it('sanitizes the HTTP node list: no credentials surface, blank names fall back to the id', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
+      if (url.endsWith('/verification-nodes')) return jsonResponse(404, {})
       if (url.endsWith('/auth/login')) return new Response(null, { status: 302, headers: { 'set-cookie': 'dsh_auth_x=tok; Path=/' } })
       return jsonResponse(200, { config: { environments: [
         { id: 'node-a', name: '节点A', ip: '10.0.0.1', user: 'root', pass: 'node-secret' },

@@ -126,7 +126,7 @@ export const SourceInstanceSchema = z.object({ enabled: z.boolean().default(true
  *  on the worktable side). `verification` gates the whole mechanism: off, a worker Session registers no pipeline
  *  tools and its prompt says to report without a pipeline run. `defaultPipeline` is a pipeline id or exact name that
  *  pipeline_run resolves when the message names no pipeline. `defaultEnvironments` are node environment ids that
- *  pipeline_run targets when the call names none (empty keeps the pipeline's own default), and `defaultStrategy` is
+ *  form a pool from which the queue leases one node when the call names none (empty keeps the pipeline's own default), and `defaultStrategy` is
  *  the deploy strategy (DEPLOY_STRATEGY) used the same way — both empty means the run body carries neither field.
  *  `prVerification` is a separate non-model path: the GitCode Source runs the default pipeline on every PR the
  *  repository receives (opened or pushed to) except the agent's own delivery PRs, and comments the result back

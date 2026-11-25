@@ -99,15 +99,34 @@ export function PipelineNodesField({ value, onChange }: { value: string[]; onCha
   useEffect(() => {
     let live = true
     setError(undefined)
-    call('GET pipeline-nodes').then(list => { if (live) setNodes(list) },
-      failure => { if (live) setError(errorText(failure)) })
-    return () => { live = false }
+    let timer: ReturnType<typeof setTimeout>
+    const refresh = async () => {
+      try {
+        const list = await call('GET pipeline-nodes')
+        if (!live) return
+        setNodes(list)
+        setError(undefined)
+        if (!list.some(node => node.runId !== undefined)) return
+      } catch (failure) {
+        if (!live) return
+        setNodes(undefined)
+        setError(errorText(failure))
+      }
+      timer = setTimeout(refresh, 5000)
+    }
+    void refresh()
+    return () => { live = false; clearTimeout(timer) }
   }, [call, reloads])
   const current = value.map(id => id.trim()).filter(Boolean)
+  const nodeLabel = (node: PipelineNodeOption) => {
+    const label = nodeLabelOf(node)
+    if (node.runId === undefined) return label
+    return label + ' · ' + (node.runId === null ? t('pipelineNodeIdle') : t('pipelineNodeBusy', { run: node.runId }))
+  }
   const known = new Set(nodes?.map(node => node.id) ?? [])
   const labelOfId = (id: string) => {
     const node = nodes?.find(candidate => candidate.id === id)
-    return node ? nodeLabelOf(node) : nodes ? t('pipelineNodeMissing', { node: id }) : id
+    return node ? nodeLabel(node) : nodes ? t('pipelineNodeMissing', { node: id }) : id
   }
   const shown = current.length ? current.map(labelOfId).join('、') : ''
   const query = (typed ?? '').trim().toLocaleLowerCase()
@@ -115,7 +134,7 @@ export function PipelineNodesField({ value, onChange }: { value: string[]; onCha
     ...current.filter(id => !known.has(id))
       .map(id => ({ key: `missing:${id}`, id, label: t('pipelineNodeMissing', { node: id }), selected: true })),
     ...nodes.filter(node => matchesNode(node, query))
-      .map(node => ({ key: node.id, id: node.id, label: nodeLabelOf(node), selected: current.includes(node.id) })),
+      .map(node => ({ key: node.id, id: node.id, label: nodeLabel(node), selected: current.includes(node.id) })),
   ]
   const optionId = (index: number) => `${listId}-${index}`
   const openList = () => { setOpen(true); setTyped(undefined); setActive(0) }

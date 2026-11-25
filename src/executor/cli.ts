@@ -12,14 +12,13 @@ import { runAsWorker, verifyDirectory } from '../infra/environment.ts'
 import { resultRelay } from '../app/notices.ts'
 import { ExternalToolBridge, type ExternalTurn } from './bridge.ts'
 import { CliProcessError, runCli, type CliRunResult, type CliRunner, type ExternalReport } from './cli-process.ts'
-import { batchLine, batchOf, inputMessage, inputResource, mandateInstructions, sourceTrigger, transient, triggerMessage, WorkerSlots,
+import { batchLine, batchOf, inputMessage, inputResource, mandateInstructions, sourceTrigger, transient, triggerMessage, WorkerSlots, RETRIED,
   type ExecutorHost } from './dsh.ts'
 
 const PREPARE_TIMEOUT_MS = 10 * 60_000
 const PAUSE_POLL_MS = 1000
 const TRANSIENT_TRIES = 3, TRANSIENT_BACKOFF_MS = 15_000
-const RETRIED = 'A person retried this ticket. Continue the assignment from the current worktree, git history and PR state.'
-const EXTERNAL_TOOLS = 'You are running in Claude Code or Codex, not in a DSH Session. Use your native file and shell tools in place of DSH file, shell, job and subagent tools. Every orchestrator_* tool described above is available from the dsh_superagent MCP server; call its MCP variant with the same arguments. Always finish substantial work with orchestrator_report. If no tool report is appropriate, make your final response the requested JSON report. Do not claim a PR, reply, question or pipeline result without the corresponding tool or verified evidence.'
+const EXTERNAL_TOOLS = '当前执行环境是 Claude Code 或 Codex。请使用执行器原生的文件和 Shell 工具，替代 DSH 的文件、Shell、后台任务和子代理工具。以上说明中的 orchestrator_* 工具均可通过 dsh_superagent MCP 服务调用，参数相同。完成实质性工作后必须调用 orchestrator_report。如果不适合通过工具报告，请在最终回复中返回要求的 JSON 报告。报告 PR、回复、提问或流水线结果时，必须有相应的工具调用或已核验的证据。'
 /** A workspace preparation failure, reported on the ticket rather than retried as a model failure. */
 class PrepareFailed extends Error {}
 interface Turn extends ExternalTurn { started: boolean; promise?: Promise<void> }
@@ -137,7 +136,7 @@ export class CliExecutor implements Executor {
       if (!liveTicket(ticket) || latestAssignment(ticket)?.id !== assignmentId) return
       this.host.engine.assignmentStarted(ticket.id, assignment.id)
       const message = assignment.state === 'running' && assignment.startedAt && ticket.execution?.externalSession
-        ? 'Your previous external-agent turn failed for a transient reason. Inspect the current state and continue without repeating completed operations.'
+        ? '外部执行器上一轮因暂时性故障失败。请检查当前状态后继续，避免重复已完成的操作。'
         : await this.launchMessage(ticket, assignment)
       await this.enqueue(ticket, assignment, message).promise
     } catch (error) {
@@ -162,7 +161,7 @@ export class CliExecutor implements Executor {
     if (told) return text
     const version = this.host.prompts.current()
     const system = this.host.prompts.compose(version.config, 'worker', this.host.environment(ticket))
-    return `[dsh-superagent prompt revision ${version.revision}]\n${system}\n${mandateInstructions(ticket.mandate)}\n${EXTERNAL_TOOLS}\n\nTicket input:\n${text}`
+    return `[dsh-superagent 提示词版本 ${version.revision}]\n${system}\n${mandateInstructions(ticket.mandate)}\n${EXTERNAL_TOOLS}\n\n工单输入：\n${text}`
   }
 
   private async triggerCard(ticket: Ticket, triggerId: string, note?: string): Promise<object | undefined> {
@@ -281,7 +280,7 @@ export class CliExecutor implements Executor {
             await delay(TRANSIENT_BACKOFF_MS * 2 ** attempt, turn.controller.signal)
             // A failed process may not have accepted its prompt. Keep the original input even when native resume is available.
             prompt = sessionId
-              ? `${message}\n\nYour previous external-agent turn failed for a transient reason (${String(error).slice(0, 200)}). Continue without repeating completed operations; if the input above did not reach the previous conversation, act on it now.`
+              ? `${message}\n\n外部执行器上一轮因暂时性故障失败（${String(error).slice(0, 200)}）。请继续执行，避免重复已完成的操作。若上一轮未收到上述输入，请现在处理。`
               : message
             continue
           }

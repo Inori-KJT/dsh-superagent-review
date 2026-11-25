@@ -14,7 +14,7 @@ import type { Variable } from '../src/app/execution-environment.ts'
 
 /** The execution environment outside any ticket, as the runtime passes it once setup has finished. */
 const variables = (): Variable[] => [{ key: 'DSH_SUPERAGENT_GITHUB_REPOSITORY', value: 'acme/widgets', description: { zh: '仓库', en: 'The repository' }, owner: 'github' }]
-const ENVIRONMENT_LINE = '- DSH_SUPERAGENT_GITHUB_REPOSITORY = "acme/widgets": The repository.'
+const ENVIRONMENT_LINE = '- DSH_SUPERAGENT_GITHUB_REPOSITORY = "acme/widgets": 仓库'
 const promptsOf = (store: Store, maxChars = 100000) => new Prompts(store, () => maxChars, variables, () => true)
 function withStore(body: (store: Store, dir: string) => void): void {
   const dir = mkdtempSync(join(tmpdir(), 'prompts-')); const store = new Store(join(dir, 'db'))
@@ -29,7 +29,7 @@ it('saves team sections and skills as versions that survive a restart, with hist
     expect(prompts.current().config).toEqual(defaultPrompts())
     const config = { ...defaultPrompts(), scope: 'Finish what was asked.', delivery: '', skills: { release: 'Tag releases on Fridays.' } }
     prompts.save(config, 0, 'panel')
-    expect(composePrompt(prompts.current().config, 'worker')).toContain('## Ticket scope\nFinish what was asked.')
+    expect(composePrompt(prompts.current().config, 'worker')).toContain('## 工单范围\nFinish what was asked.')
     // An empty team section leaves the prompt; the fixed sections stay.
     expect(promptParts(config, 'worker').map(part => part.name)).not.toContain('delivery')
     expect(store.get('settings-revision')).toBeUndefined()
@@ -76,7 +76,12 @@ it('leaves the UI before-and-after evidence to the delivery requirements, which 
 })
 
 it('uses the requested five-part PR format in the default delivery prompt', () => {
-  expect(defaultPrompts().delivery).toContain('PR格式：\n1）问题背景\n2）解决方案\n3）改动点\n4）测试\n5）影响范围')
+  const format = 'PR格式：\n1）问题背景\n2）解决方案\n3）改动点\n4）测试\n5）影响范围'
+  for (const role of ['orchestrator', 'worker'] as const) {
+    const prompt = composePrompt(defaultPrompts(), role)
+    expect(prompt).toContain('创建或更新 PR 时，使用以下五段编写描述')
+    expect(prompt).toContain(format)
+  }
 })
 
 it.each(['orchestrator', 'worker'] as const)('ends the %s prompt with the fixed handoff rules and the execution environment, the worker\'s with its Pipeline verification section, and the main Session\'s with its Policy', role => {
@@ -86,7 +91,7 @@ it.each(['orchestrator', 'worker'] as const)('ends the %s prompt with the fixed 
     expect(promptParts(defaultPrompts(), role).at(-1)).toEqual({ name: 'runtime/handoff', kind: 'fixed', key: `runtime/handoff/${role}`,
       text: handoffPolicy(role) })
     expect(preview[role]).toBe(prompts.compose(defaultPrompts(), role))
-    expect(preview[role]).toContain(`${handoffPolicy(role)}\n\nExecution environment`)
+    expect(preview[role]).toContain(`${handoffPolicy(role)}\n\n执行环境`)
     // Nothing follows the worker's Pipeline verification section or the main Session's Policy section, so such a
     // settings change leaves the rest of the prompt as it was.
     if (role === 'worker') expect(preview[role].endsWith(`${ENVIRONMENT_LINE}\n\n${pipelineSection(store.settings().pipeline).text}`)).toBe(true)
@@ -97,24 +102,24 @@ it.each(['orchestrator', 'worker'] as const)('ends the %s prompt with the fixed 
 
 it('renders the worker Pipeline verification section from the pipeline settings', () => {
   const withDefault = SettingsSchema.parse({ pipeline: { defaultPipeline: 'deploy-verify' } })
-  expect(pipelineSection(withDefault.pipeline).text).toContain('configured default pipeline "deploy-verify"')
-  expect(pipelineSection(withDefault.pipeline).text).toContain('pipeline_run without the pipeline argument')
-  expect(pipelineSection(withDefault.pipeline).text).toContain('Inspect/save-only requests need no run. To verify a saved definition, run its id. For repository changes:')
+  expect(pipelineSection(withDefault.pipeline).text).toContain('已配置的默认流水线「deploy-verify」')
+  expect(pipelineSection(withDefault.pipeline).text).toContain('调用 pipeline_run，省略 pipeline 参数')
+  expect(pipelineSection(withDefault.pipeline).text).toContain('仅查询或保存定义时无需运行流水线。验证已保存的定义时，按其 ID 运行。对于仓库改动，')
   const withoutDefault = SettingsSchema.parse({})
   expect(pipelineSection(withoutDefault.pipeline).text).toContain('pipeline_list')
-  expect(pipelineSection(withoutDefault.pipeline).text).not.toContain('configured default pipeline')
+  expect(pipelineSection(withoutDefault.pipeline).text).not.toContain('已配置的默认流水线')
   const disabled = SettingsSchema.parse({ pipeline: { verification: false, defaultPipeline: 'deploy-verify' } })
-  expect(pipelineSection(disabled.pipeline).text).toContain('Pipeline verification is disabled')
-  expect(pipelineSection(disabled.pipeline).text).toContain('do not call pipeline tools')
+  expect(pipelineSection(disabled.pipeline).text).toContain('当前设置已关闭流水线验证')
+  expect(pipelineSection(disabled.pipeline).text).toContain('不要调用流水线工具')
   expect(pipelineSection(disabled.pipeline).text).not.toContain('deploy-verify')
   const withRunDefaults = SettingsSchema.parse({ pipeline: { defaultEnvironments: ['node-a', 'node-b'], defaultStrategy: 'xds-1.2' } })
   expect(pipelineSection(withRunDefaults.pipeline).text)
-    .toContain('pipeline_run without the environments argument targets the configured default nodes (node-a, node-b)')
+    .toContain('调用 pipeline_run 时省略 environments 参数会使用已配置的默认节点（node-a, node-b）')
   expect(pipelineSection(withRunDefaults.pipeline).text)
-    .toContain('pipeline_run without the strategy argument uses the configured default deploy strategy "xds-1.2"')
-  expect(pipelineSection(withRunDefaults.pipeline).text).toContain('omit those arguments instead of repeating the defaults')
-  expect(pipelineSection(withoutDefault.pipeline).text).not.toContain('default nodes')
-  expect(pipelineSection(withoutDefault.pipeline).text).not.toContain('deploy strategy')
+    .toContain('调用 pipeline_run 时省略 strategy 参数会使用已配置的默认部署策略「xds-1.2」')
+  expect(pipelineSection(withRunDefaults.pipeline).text).toContain('省略这些参数')
+  expect(pipelineSection(withoutDefault.pipeline).text).not.toContain('默认节点')
+  expect(pipelineSection(withoutDefault.pipeline).text).not.toContain('部署策略')
 })
 
 it('attributes pipelines superagent creates to superagent as owner and creator, never to the requester', () => {
@@ -142,12 +147,12 @@ it('rejects unknown keys, built-in skill names and oversized configuration befor
 
 it('lists a ticket\'s execution environment in its prompt, and says setup is incomplete before setup finished', () => {
   withStore(store => {
-    const ticket: Variable[] = [{ key: 'DSH_SUPERAGENT_DIR', value: '/srv/work/fix-1', description: { zh: '', en: 'This ticket\'s directory' }, owner: 'executor' }]
+    const ticket: Variable[] = [{ key: 'DSH_SUPERAGENT_DIR', value: '/srv/work/fix-1', description: { zh: '工单目录', en: 'This ticket\'s directory' }, owner: 'executor' }]
     expect(promptsOf(store).compose(defaultPrompts(), 'worker', ticket)
-      .endsWith('- DSH_SUPERAGENT_DIR = "/srv/work/fix-1": This ticket\'s directory.\n\n' + pipelineSection(SettingsSchema.parse({}).pipeline).text)).toBe(true)
+      .endsWith('- DSH_SUPERAGENT_DIR = "/srv/work/fix-1": 工单目录\n\n' + pipelineSection(SettingsSchema.parse({}).pipeline).text)).toBe(true)
     expect(promptParts(defaultPrompts(), 'worker', 'env').at(-1)).toEqual({ name: 'runtime/environment', kind: 'generated', key: 'runtime/environment',
       text: 'env' })
-    expect(new Prompts(store, () => 100000, () => undefined, () => false).compose(defaultPrompts(), 'worker')).toContain('dsh-superagent is waiting for setup')
+    expect(new Prompts(store, () => 100000, () => undefined, () => false).compose(defaultPrompts(), 'worker')).toContain('执行环境尚未就绪')
   })
 })
 
@@ -156,7 +161,7 @@ it('registers the built-in Source skills, Feishu only with a Feishu bot, before 
     const config = { ...defaultPrompts(), skills: { release: 'Tag releases.' } }
     const skills = promptsOf(store).skills(config)
     expect(skills.map(([name]) => name)).toEqual(['feishu', 'github', 'pipeline', 'evaltokens', 'release'])
-    expect(skills[1]![1]).toContain('## CLI usage')
+    expect(skills[1]![1]).toContain('## CLI 用法')
     expect(skills[2]![1]).toContain('pipeline_run')
     expect(skills[3]![1]).toBe(builtInParts()['skill/evaltokens'].text)
     expect(skills[4]![1]).toBe('Tag releases.')
@@ -221,7 +226,7 @@ describe('overrides of built-in parts', () => {
       const prompts = promptsOf(store)
       // An override edited from today's built-in text has nothing to show.
       const saved = prompts.save(config({ 'runtime/dispatch': { text: '## dispatch\nRoute well.' } }), 0, 'panel')
-      expect(saved.config.overrides!['runtime/dispatch']!.base).toBe(builtInBase(`## dispatch\n${guides.dispatch}`))
+      expect(saved.config.overrides!['runtime/dispatch']!.base).toBe(builtInBase(`## 分派\n${guides.dispatch}`))
       expect(prompts.defaultChanged(saved.config)).toEqual([])
       // One edited from a built-in text an earlier version shipped, which this installation kept when it was saved.
       const earlier = '## replies\nAn earlier built-in text.'
@@ -280,10 +285,10 @@ describe('overrides of built-in parts', () => {
     })
   })
   it('keeps the environment heading as it was, naming the prepare command', () => {
-    expect(composePrompt(defaultPrompts(), 'worker', 'x')).not.toContain('The prepare command')
+    expect(composePrompt(defaultPrompts(), 'worker', 'x')).not.toContain('准备命令')
     withStore(store => {
-      expect(promptsOf(store).compose(defaultPrompts(), 'worker')).toContain('an empty value means that part is not configured here). '
-        + `The prepare command of a ticket directory reads the same variables:\n${ENVIRONMENT_LINE}`)
+      expect(promptsOf(store).compose(defaultPrompts(), 'worker')).toContain('值为空表示对应项尚未配置。'
+        + `工单目录的准备命令读取相同的变量：\n${ENVIRONMENT_LINE}`)
     })
   })
 })

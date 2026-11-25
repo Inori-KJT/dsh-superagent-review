@@ -415,7 +415,7 @@ it('keeps the routing rules in dispatch, which says the main Session may accept 
 })
 
 it('lists in the main Session\'s Policy section exactly the enabled rules, as the drive\'s save left them', () => {
-  const text = host.sections.get(host.runtime.masterId)!({}), at = text.indexOf('## Policy')
+  const text = host.sections.get(host.runtime.masterId)!({}), at = text.indexOf('## 策略')
   const listed = text.slice(at, text.indexOf('\n\n', at)).split('\n').filter(line => line.startsWith('- '))
   expect(listed).toEqual(ruleLines())
   // The drive disabled the visual rule and changed the copy rule's instruction.

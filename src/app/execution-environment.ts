@@ -42,5 +42,5 @@ export function ticketEnvironment(input: { deployment: Deployment; sources: Sour
   return environmentOf({ ...rest, ticket: values, ...trigger ? { trigger } : {} })
 }
 export function environmentLines(variables: Variable[]): string {
-  return variables.map(variable => `- ${variable.key} = ${JSON.stringify(variable.value)}: ${variable.description.en}.`).join('\n')
+  return variables.map(variable => `- ${variable.key} = ${JSON.stringify(variable.value)}: ${variable.description.zh}`).join('\n')
 }

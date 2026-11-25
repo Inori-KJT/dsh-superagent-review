@@ -7,7 +7,7 @@ import { DisclosureRow, Icon, InfoTip, Input, Pill, SegmentedControl, Switch } f
 import { SaveBar } from './draft.tsx'
 import { PipelineDefaultField, PipelineNodesField } from './pipeline-field.tsx'
 import { usePanel } from './provider.tsx'
-import { TicketLine } from './rows.tsx'
+import { SourceGroup, TicketLine, groupBySource } from './rows.tsx'
 import { ConfigHistory, Field, Fields, ModelField, numberOf, useBlockDraft, useSettings } from './settings-kit.tsx'
 import { localized } from './text.ts'
 import { ConfirmButton, Hint, LabelValue, LoadMore, LoadState, Section, StatusHead } from './widgets.tsx'
@@ -44,9 +44,10 @@ export function ExecutionStatus({ filter: current, state, reload }: {
     </div>
     {current === 'idle' && <Hint>{t('idleHint')}</Hint>}
     <LoadState error={error} loading={!data} />
-    {data && (data.items.length ? <ul className="dt-list">{data.items.map(ticket => ticket.stage === 'person'
-      ? <TicketLine key={ticket.id} ticket={ticket} question
-        onChanged={reloadTickets} /> : <TicketLine key={ticket.id} ticket={ticket} />)}</ul> : <Hint>{t('none')}</Hint>)}
+    {data && (data.items.length ? groupBySource(data.items, ticket => ticket.source).map(group => <SourceGroup key={group.source}
+      source={group.source} count={group.items.length}><ul className="dt-list">{group.items.map(ticket => ticket.stage === 'person'
+        ? <TicketLine key={ticket.id} ticket={ticket} question onChanged={reloadTickets} />
+        : <TicketLine key={ticket.id} ticket={ticket} />)}</ul></SourceGroup>) : <Hint>{t('none')}</Hint>)}
     {data?.next_offset != null && <LoadMore onMore={() => setLimit(limit + 20)} />}
   </>
 }

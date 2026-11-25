@@ -1,11 +1,29 @@
 /** Shared list rows for Tickets, Threads, and Decisions, plus Source fact chips and automated-message run folding. */
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { DecisionRow, ThreadFacts, ThreadRow, TicketRow } from './api.ts'
 import { Icon, Tag } from './controls.tsx'
 import { decisionMark, threadMark, ticketMark } from './marks.ts'
 import { usePanel } from './provider.tsx'
 import { actorName, localized, readableMarkers, reasonLabel, valueLabel } from './text.ts'
-import { ActionLink, AgentRuntime, ConfirmButton, LabelValue, SessionButton, StageMark, When } from './widgets.tsx'
+import { ActionLink, AgentRuntime, ConfirmButton, LabelValue, Section, SessionButton, StageMark, When } from './widgets.tsx'
+
+/** Keeps stage lists visually separated by the Source that produced their records. */
+export function SourceGroup({ source, children, count }: { source: string; children: ReactNode; count: number }) {
+  const { t } = usePanel()
+  return <div className="dt-source-group" data-source={source}><Section title={valueLabel(t, 'source', source)} count={count}>{children}</Section></div>
+}
+
+/** Groups a paged status response while preserving the server's ordering within and between Sources. */
+export function groupBySource<T>(items: readonly T[], sourceOf: (item: T) => string): { source: string; items: T[] }[] {
+  const groups: { source: string; items: T[] }[] = []
+  for (const item of items) {
+    const source = sourceOf(item) || 'unknown'
+    const group = groups.find(value => value.source === source)
+    if (group) group.items.push(item)
+    else groups.push({ source, items: [item] })
+  }
+  return groups
+}
 
 export function TicketLine({ ticket, question, onChanged, context }: {
   ticket: TicketRow; question?: boolean; onChanged?: () => Promise<void>; context?: boolean

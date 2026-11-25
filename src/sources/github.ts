@@ -5,7 +5,7 @@ import { sameName } from '../infra/text.ts'
 import { GithubAccountsSchema } from '../deployment.ts'
 import { CliError, validItems, type Tally } from '../infra/commands.ts'
 import { ciCounts, ciFact, ciFailures, ciSummary, githubThreadContext, pullChecks } from './github-read.ts'
-import { branchCiTrigger, ciTrigger, commentTrigger, CommentSchema, githubAddress, issueTrigger, IssueSchema, pullTrigger, SOURCE }
+import { branchCiTrigger, ciTrigger, commentTrigger, CommentSchema, githubAddress, githubReplyUrl, issueTrigger, IssueSchema, pullTrigger, SOURCE }
   from './github-trigger.ts'
 import { githubLink, sendGithub } from './github-channel.ts'
 import type { GithubComment, PullRef } from './github-trigger.ts'
@@ -200,7 +200,8 @@ async function pollRepository(ctx: SourceContext, round: Round): Promise<void> {
   if (!config) return
   const repositories = config.repositories?.length ? config.repositories : [ctx.deployment.repository]
   for (const repository of repositories) {
-    const commands = config.repositories?.length ? ctx.commandsFor?.(repository) ?? ctx.commands : ctx.commands
+    const commands = sameName(repository, ctx.commands.repository) ? ctx.commands
+      : ctx.commandsFor?.(repository) ?? ctx.commands.forRepository(repository)
     await pollRepositoryOne({ ...ctx, commands }, round, config)
   }
 }
@@ -248,6 +249,7 @@ async function readStream(ctx: SourceContext, round: Round, id: string, path: st
   const { headers, body } = included(raw)
   const items = validItems(ListedSchema, z.array(z.unknown()).parse(JSON.parse(body)), round.tally)
   const { login } = ctx.deployment.github
+  const repository = ctx.commands.repository
   const fresh = (at: string | null | undefined, kind: string) =>
     kind in started && Date.parse(at ?? '') >= Math.max(Date.parse(started[kind]!), horizon)
   for (const item of items) {
@@ -258,16 +260,21 @@ async function readStream(ctx: SourceContext, round: Round, id: string, path: st
       const issue = IssueSchema.safeParse(item)
       const pr = issue.success && !!issue.data.pull_request
       if (!issue.success || !fresh(issue.data.created_at, pr ? 'pulls' : 'issues')) continue
-      const trigger = pr ? pullTrigger(issue.data, login) : issueTrigger(issue.data, login)
+      const opened = { ...issue.data, html_url: githubReplyUrl(repository, issue.data.number, pr, platform, issue.data.html_url) }
+      const trigger = pr ? pullTrigger(opened, login) : issueTrigger(opened, login)
       if (platform === 'github' || trigger.addressed || (pr ? config.observePulls : config.observeIssues)) await ctx.receive(trigger)
       nameThread(ctx, issue.data.number, issue.data.title)
       continue
     }
-    const number = Number(/\/(?:issues|pulls)\/(\d+)$/.exec((id === 'comments' ? item.issue_url : item.pull_request_url) ?? '')?.[1]
-      ?? (platform === 'gitcode' ? item.target?.issue?.number : ''))
+    const parentUrl = id === 'comments' ? item.issue_url : item.pull_request_url
+    const parent = githubAddress(parentUrl ?? '', repository)
+    const permalink = githubAddress(item.html_url ?? '', repository)
+    const number = parent?.number ?? Number(/\/(?:issues|pulls)\/(\d+)$/.exec(parentUrl ?? '')?.[1]
+      ?? (platform === 'gitcode' ? item.target?.issue?.number : undefined) ?? permalink?.number)
     if (!number || !fresh(item.updated_at ?? item.created_at, 'comments')) continue
-    const isPr = id === 'review-comments' || /\/(?:pull|merge_requests)\//.test(item.html_url ?? '')
-    const ref = { number, isPr, ...item.html_url ? { url: item.html_url } : {} }
+    const isPr = id === 'review-comments' || parent?.pr === true || (permalink?.number === number && permalink.pr)
+    const url = githubReplyUrl(repository, number, isPr, platform, item.html_url)
+    const ref = { number, isPr, url, replyUrl: url }
     const trigger = commentTrigger(item, ref, id === 'comments' ? 'conversation' : 'inline', login)
     if (trigger.text && (platform === 'github' || trigger.addressed || config.observeComments)) await ctx.receive(trigger)
   }
@@ -433,7 +440,8 @@ async function intakeComments(ctx: SourceContext, ref: PullRef, since: string, r
       if (!Number.isFinite(timestamp) || timestamp < Date.parse(since)) continue
       if (sameName(comment.user.login, login)) continue
       // A review decision without a body still reaches the ticket: a worker may be waiting for that approval.
-      const trigger = commentTrigger(comment, ref, kind, login)
+      const replyUrl = githubReplyUrl(commands.repository, ref.number, ref.isPr, platform, comment.html_url ?? ref.url)
+      const trigger = commentTrigger(comment, { ...ref, replyUrl }, kind, login)
       if (trigger.text) await ctx.receive(trigger)
     }
   }

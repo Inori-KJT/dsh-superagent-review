@@ -67,6 +67,12 @@ describe('account-isolated operations', () => {
       ])
       await expect(configured.send({ ...reply, channel: githubChannel(8, 'https://github.com/acme/other/issues/8') }, commands))
         .rejects.toThrow('not a configured repository')
+      await expect(configured.send(reply, commands)).rejects.toThrow('no unambiguous repository')
+      await expect(configured.send({ ...reply, channel: githubChannel(8, 'https://gitcode.com/acme/gadgets/unknown/8') }, commands))
+        .rejects.toThrow('no unambiguous repository')
+      await expect(configured.send({ ...reply, channel: githubChannel(8, 'https://github.com/acme/gadgets/issues/9') }, commands))
+        .rejects.toThrow('does not match')
+      expect(run.mock.calls.filter(([, args]) => args.includes('--method'))).toEqual(posts)
     } finally { run.mockRestore() }
   })
   it('posts GitCode PR replies to the PR comments endpoint and builds GitCode links', async () => {

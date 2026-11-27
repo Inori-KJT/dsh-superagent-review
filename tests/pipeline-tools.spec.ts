@@ -670,9 +670,39 @@ describe('node list', () => {
       return jsonResponse(404, {})
     }))
     const client = new PipelineClient(fakeCtx(), () => settings({ auth: { username: 'bot', password: 'secret' } }))
-    await expect(client.environments()).rejects.toThrow('404')
+    await expect(client.environments()).rejects.toThrow('Update tokens-worktable')
     await expect(client.run('pl-1')).rejects.toThrow('404')
-    expect(paths).toEqual(['/auth/login', '/api/worktable/pipeline/assigned-verification-nodes', '/api/worktable/pipeline/verification-run/pl-1'])
+    expect(paths).toEqual(['/auth/login', '/api/worktable/pipeline/assigned-verification-nodes', '/api/worktable/pipeline/reservations', '/api/worktable/pipeline/verification-run/pl-1'])
+  })
+
+  it.each([200, 404])('uses current superagent reservations when the legacy lease endpoint returns %i', async status => {
+    const now = Date.now()
+    vi.spyOn(Date, 'now').mockReturnValue(now)
+    const reservation = { nodeId: 'A', users: ['superagent'], start: new Date(now).toISOString(), end: new Date(now + 1000).toISOString() }
+    try {
+      vi.stubGlobal('fetch', vi.fn(async input => {
+        const path = new URL(String(input)).pathname
+        if (path === '/auth/login') return new Response(null, { status: 302, headers: { 'set-cookie': 'sid=tok' } })
+        if (path.endsWith('/assigned-verification-nodes')) return jsonResponse(404, {})
+        if (path.endsWith('/reservations')) return jsonResponse(200, { reservations: [
+          reservation, reservation, null, { ...reservation, nodeId: 'B', users: ['other'] },
+          { ...reservation, nodeId: 'C', end: reservation.start }, { ...reservation, nodeId: 'D', start: reservation.end },
+        ] })
+        expect(path).toBe('/api/worktable/pipeline/verification-nodes')
+        return jsonResponse(status, ['A', 'B', 'C', 'D'].map(id => ({ id, name: 'Node ' + id, runId: 'r1', pass: 'private' })))
+      }))
+      const client = new PipelineClient(fakeCtx(), () => settings({ auth: { username: 'bot', password: 'secret' } }))
+      expect(await client.environments()).toEqual(status === 404 ? [{ id: 'A', name: 'A' }] : [{ id: 'A', name: 'Node A', runId: 'r1' }])
+    } finally { vi.restoreAllMocks() }
+  })
+
+  it.each([403, 500])('propagates HTTP %i without a compatibility retry', async status => {
+    const fetch = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/auth/login')
+      ? new Response(null, { status: 302, headers: { 'set-cookie': 'sid=tok' } }) : jsonResponse(status, {}))
+    vi.stubGlobal('fetch', fetch)
+    const client = new PipelineClient(fakeCtx(), () => settings({ auth: { username: 'bot', password: 'secret' } }))
+    await expect(client.environments()).rejects.toMatchObject({ status })
+    expect(fetch).toHaveBeenCalledTimes(2)
   })
 
   it('reads active and idle leases from the verification endpoint and strips unrelated fields', async () => {

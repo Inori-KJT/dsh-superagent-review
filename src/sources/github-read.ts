@@ -80,7 +80,7 @@ const reviewText = (review: GithubComment): string =>
   [review.state && review.state !== 'COMMENTED' ? review.state : '', review.body ?? ''].filter(Boolean).join('\n\n')
 const DescriptionSchema = IssueSchema.extend({
   labels: z.array(z.looseObject({ name: z.string() })).nullish(), draft: z.boolean().nullish(), merged: z.boolean().nullish(),
-  head: z.looseObject({ ref: z.string() }).nullish(), base: z.looseObject({ ref: z.string() }).nullish(),
+  head: z.looseObject({ ref: z.string(), sha: z.string().nullish() }).nullish(), base: z.looseObject({ ref: z.string(), sha: z.string().nullish() }).nullish(),
 })
 async function reviewThread(commands: Commands, number: number, comment: number, tally?: Tally): Promise<GithubComment[]> {
   const comments = await commands.pages(CommentSchema, `pulls/${number}/comments?per_page=100`, tally)
@@ -105,6 +105,28 @@ export async function readGithub(commands: Commands, resource: string): Promise<
   if (commit) {
     if (commands.deployment.github.platform === 'gitcode') throw new Error('GitCode does not provide GitHub-compatible check-run or commit-status APIs')
     return pullChecks(commands, commit[1]!)
+  }
+  // GitCode files responses contain the native patch object and can ignore page/per_page.
+  // Serve that response as one snapshot through orchestrator_read's existing offset cursor.
+  const changes = /^github\/pulls\/([1-9]\d*)\/(files|diff|commits)(?:\/([1-9]\d*))?$/.exec(resource)
+  if (changes && commands.deployment.github.platform === 'gitcode') {
+    const [, number, section, page = '1'] = changes
+    if (section === 'commits') {
+      const commits = await commands.api(z.array(z.object({ sha: z.string(), commit: z.object({ message: z.string() }) })),
+        `pulls/${number}/commits?per_page=20&page=${page}`)
+      return { commits, ...(commits.length === 20 ? { next_resource: `github/pulls/${number}/commits/${Number(page) + 1}` } : {}) }
+    }
+    if (page !== '1') throw new Error('Use next_offset to continue reading the file snapshot')
+    const files = await commands.api(z.array(z.object({
+      filename: z.string(), additions: z.number().nullish(), deletions: z.number().nullish(),
+      patch: z.union([z.string(), z.object({ diff: z.string().nullish(), old_path: z.string().optional(),
+        new_path: z.string().optional(), too_large: z.boolean().optional(), renamed_file: z.boolean().optional(),
+        deleted_file: z.boolean().optional(), new_file: z.boolean().optional() })]).nullish(),
+    })), `pulls/${number}/files`)
+    return { files: files.map(({ patch, ...file }) => {
+      const { diff, ...details } = typeof patch === 'string' ? { diff: patch } : patch ?? {}
+      return { ...file, ...details, ...(section === 'diff' ? { diff: diff ?? null } : {}) }
+    }) }
   }
   const match = /^github\/(issues|pulls)\/([1-9]\d*)(?:\/(comments|reviews|checks|thread)(?:\/([1-9]\d*))?)?$/.exec(resource)
   if (!match) {
@@ -135,7 +157,7 @@ export async function readGithub(commands: Commands, resource: string): Promise<
     const branches = item.head && item.base ? { head: item.head.ref, base: item.base.ref } : {}
     const labels = item.labels?.length ? { labels: item.labels.map(label => label.name) } : {}
     return { number: item.number, title: item.title, state: item.state, ...item.merged ? { merged: true } : {},
-      ...item.draft ? { draft: true } : {}, ...branches, ...labels, ...githubMessage(item, item.body ?? '', String(item.number)) }
+      ...item.draft ? { draft: true } : {}, ...branches, ...(item.head?.sha && { head_sha: item.head.sha }), ...(item.base?.sha && { base_sha: item.base.sha }), ...labels, ...githubMessage(item, item.body ?? '', String(item.number)) }
   }
   const listed = await commands.api(z.array(z.unknown()), `${path}/${section}?per_page=20&page=${page}`)
   const tally = { skipped: 0 }

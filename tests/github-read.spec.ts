@@ -64,7 +64,7 @@ it('reads an Issue or PR as its author, time, title, state, description and a PR
     user: { login: 'carol', type: 'User' }, created_at: '2026-09-09T00:00:00Z', html_url: 'https://github.com/acme/widgets/pull/9',
     head: { ref: 'agent/fix', sha: 'abc', repo: {} }, base: { ref: 'main' }, labels: [{ name: 'ui', color: 'fff' }], node_id: 'x', _links: {} })
   expect(await readGithub(commands, 'github/pulls/9')).toEqual({ number: 9, title: 'Fix the margin', state: 'open', draft: true, head: 'agent/fix',
-    base: 'main', labels: ['ui'], id: '9', from: 'carol', at: '2026-09-09T00:00:00Z', text: 'Details', url: 'https://github.com/acme/widgets/pull/9' })
+    head_sha: 'abc', base: 'main', labels: ['ui'], id: '9', from: 'carol', at: '2026-09-09T00:00:00Z', text: 'Details', url: 'https://github.com/acme/widgets/pull/9' })
 })
 
 it('reports that GitCode has no compatible CI API instead of returning an empty success', async () => {
@@ -75,4 +75,18 @@ it('reports that GitCode has no compatible CI API instead of returning an empty 
   await expect(readGithub(gitcode, 'github/pulls/9/reviews')).rejects.toThrow('review-decision')
   await expect(readGithub(gitcode, 'github/pulls/9/thread/2')).rejects.toThrow('review-thread')
   expect(gh).not.toHaveBeenCalled()
+})
+
+it('reads GitCode file metadata, native patch objects and commits in the selected repository', async () => {
+  const gitcode = new Commands(() => testDeployment({ github: { ...testDeployment().github, platform: 'gitcode' } }), {}, new AbortController().signal)
+  const files = [{ filename: 'b.ts', patch: { old_path: 'a.ts', renamed_file: true, diff: '@@ foo' } },
+    { filename: 'binary', patch: { too_large: true } }]
+  const gh = vi.spyOn(gitcode, 'gh').mockResolvedValue(files)
+  expect(await readGithub(gitcode, 'github/pulls/23/files')).toEqual({ files: [
+    { filename: 'b.ts', old_path: 'a.ts', renamed_file: true }, { filename: 'binary', too_large: true }] })
+  expect(await readGithub(gitcode, 'github/pulls/23/diff')).toMatchObject({ files: [{ diff: '@@ foo' }, { diff: null, too_large: true }] })
+  expect(gh).toHaveBeenCalledWith(['api', 'repos/acme/widgets/pulls/23/files'])
+  gh.mockResolvedValue(Array.from({ length: 20 }, () => ({ sha: 'abc', commit: { message: 'fix' } })))
+  expect(await readGithub(gitcode, 'github/pulls/23/commits/2')).toMatchObject({ next_resource: 'github/pulls/23/commits/3' })
+  expect(gh).toHaveBeenLastCalledWith(['api', 'repos/acme/widgets/pulls/23/commits?per_page=20&page=2'])
 })

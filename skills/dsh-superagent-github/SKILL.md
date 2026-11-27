@@ -14,3 +14,5 @@ description: 使用 gh 读取 GitHub 或 GitCode 的 Issue、PR、评论及平�
 宿主把已订阅的 PR 评论、评审和 CI 直接送到绑定的执行器。创建或接手工单 PR 后，立即调用 orchestrator_report，传入 state: progress 和 pr_number，无需等待 CI 或交接。在处理人工新请求前读取每个原始触发器并确认。执行器仍应向编排器报告，由编排器在来源会话中简洁交付。
 
 当 DSH_SUPERAGENT_PLATFORM=gitcode 时，在 gitcode.com 使用相同的 gh 命令。通过 `gh api repos/<OWNER>/<REPO>/pulls/<PR>/comments` 发送 PR 会话评论。GitCode 缺少兼容的 CI、评审结论、评审线程回复、通知及自动合并 API。不要在那里请求 CI、调用 GitHub GraphQL 修改评审线程或启用自动合并。支持 gh pr create、gh pr view、gh pr list 和 gh pr close。PR 头引用为 refs/merge-requests/<number>/head。
+
+GitCode 代码检视先读 `github/pulls/<PR>` 的 `head_sha`、`base_sha`，再读 `/files`、`/diff` 和 `/commits/1`（均接在同一 PR 路径后）。用 next_offset 读完当前快照，提交列表按 next_resource 翻页。diff 为空或 too_large 时，在工单目录 fetch 对应 MR head，核对 HEAD 与 head_sha，再用 git diff、git show 和项目测试命令检视完整变更。仅在实际运行测试后报告通过。

@@ -139,7 +139,32 @@ class HttpPipelineBackend extends WorktableWebApi implements WorktablePipelineSe
 
   async assignedVerificationNodes(): Promise<PipelineNodeOption[]> {
     const response = await this.request('/api/worktable/pipeline/assigned-verification-nodes')
-    const environments = await this.json(response, 'Assigned verification nodes')
+    if (response.status === 404) return this.legacyAssignedNodes()
+    return this.nodeOptions(await this.json(response, 'Assigned verification nodes'))
+  }
+
+  /** Older worktables expose assignment windows separately from node lease details. */
+  private async legacyAssignedNodes(): Promise<PipelineNodeOption[]> {
+    const response = await this.request('/api/worktable/pipeline/reservations')
+    if (response.status === 404) throw new Error('Update tokens-worktable to list nodes assigned to superagent.')
+    const data = await this.json(response, 'Node reservations')
+    if (!Array.isArray(data?.reservations)) throw new Error('Invalid node reservations')
+    const now = Date.now()
+    const assigned = new Set<string>()
+    for (const row of data.reservations) {
+      if (typeof row?.nodeId === 'string' && row.nodeId && Array.isArray(row.users)
+        && row.users.includes('superagent') && Date.parse(row.start) <= now && now < Date.parse(row.end)) {
+        assigned.add(row.nodeId)
+      }
+    }
+    if (!assigned.size) return []
+    const leases = await this.request('/api/worktable/pipeline/verification-nodes')
+    // The oldest reservation API only identifies the node. Leave occupancy unknown.
+    if (leases.status === 404) return Array.from(assigned, id => ({ id, name: id }))
+    return this.nodeOptions(await this.json(leases, 'Verification nodes')).filter(node => assigned.has(node.id))
+  }
+
+  private nodeOptions(environments: unknown): PipelineNodeOption[] {
     if (!Array.isArray(environments)) throw new Error('Invalid pipeline node list')
     return environments
       .filter((e: any) => e && typeof e.id === 'string' && e.id)

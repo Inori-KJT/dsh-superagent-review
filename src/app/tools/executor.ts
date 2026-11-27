@@ -67,7 +67,15 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
     ...imagesTools(host.images),
     ...pipelineTools(host.pipeline, pipelineDefaults, shareRun),
     readTool('Read one page of a resource of this ticket that the resource parameter lists. Follow next_offset, and next_resource where a page names one.',
-      true, (resource, offset, limit, signal) => readResource(host.resources, resource, offset, limit, ticketId, signal)),
+      true, (resource, offset, limit, signal) => {
+        let resources = host.resources
+        if (resource.startsWith('github/')) {
+          const origin = host.github.triggers.get(ticket.origin.triggerId)
+          const url = host.review?.get(ticketId)?.url ?? origin?.channel?.address.url ?? origin?.url
+          resources = { ...resources, commands: pullContext(host.github, url).commands }
+        }
+        return readResource(resources, resource, offset, limit, ticketId, signal)
+      }),
     tool({
       name: 'orchestrator_ack',
       description: 'Acknowledge one original human request before substantial work, as the replies section says; it posts as a reply to that message.',

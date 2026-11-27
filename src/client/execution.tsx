@@ -1,3 +1,4 @@
+import { sourceRepositories, verificationAllowed } from '../verification-repositories.ts'
 /** Execution status view (active Tickets and pause control) and Execution settings group (Executor capacity and workspace environment). */
 import { useRef, useState } from 'react'
 import { TICKET_FILTERS, type TicketFilter } from '../app/api.ts'
@@ -96,6 +97,7 @@ export function ExecutionSettings() {
   const pipelineDraft = useBlockDraft('pipeline', pipelineSaved, blocks.pipeline.revision,
     value => ({ ...value, waitTimeoutSeconds: numberOf(value.waitTimeoutSeconds) }))
   const pipelineValue = pipelineDraft.value
+  const repositories = sourceRepositories(sources.find(source => source.kind === 'github' && source.value.enabled)?.value.config)
   const editPipeline = (next: Partial<typeof pipelineValue>) => pipelineDraft.edit({ ...pipelineValue, ...next })
   return <div className="dt-form">
     <form className="dt-form" onSubmit={event => { void draft.submit(event) }}>
@@ -177,8 +179,14 @@ export function ExecutionSettings() {
           {(pipelineValue.verification || pipelineValue.prVerification) && <>
             <PipelineDefaultField value={pipelineValue.defaultPipeline}
               onChange={defaultPipeline => editPipeline({ defaultPipeline })} />
-            <PipelineNodesField value={pipelineValue.defaultEnvironments}
-              onChange={defaultEnvironments => editPipeline({ defaultEnvironments })} />
+            <PipelineNodesField />
+            <fieldset className="dt-field"><legend>{t('pipelineRepositories')}</legend>
+              {!repositories.length && <span>{t('pipelineRepositoriesEmpty')}</span>}
+              {repositories.map(repo => <label key={repo}><input type="checkbox"
+                checked={verificationAllowed(pipelineValue.verificationRepositories, repo)}
+                onChange={event => editPipeline({ verificationRepositories: repositories.filter(name => name === repo
+                  ? event.target.checked : verificationAllowed(pipelineValue.verificationRepositories, name)) })} /> {repo}</label>)}
+            </fieldset>
             <Field label={t('pipelineDefaultStrategy')} hint={t('pipelineDefaultStrategyHint')}>
               <Input className="dt-mono" value={pipelineValue.defaultStrategy} placeholder={t('pipelineDefaultStrategyEmpty')}
                 spellCheck={false} maxLength={200}

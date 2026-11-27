@@ -54,7 +54,8 @@ export const KV = {
     branchCi: record<{ branch?: string; failures?: string[]; revision: number }>('github-branch-ci'),
     ci: family<{ fingerprint: string; revision: number }, [number: number]>('github-ci:'),
     /** PR verification: baseline of open PRs' head SHAs, and submitted runs still awaiting their result comment. */
-    prVerify: record<PrVerifyState>('github-pr-verify') },
+    prVerify: record<PrVerifyState>('github-pr-verify'),
+    repositoryVerification: family<PrVerifyState>('github-pr-verify:') },
   /**
    * Feishu Source: known chats (`true` for direct messages); per-chat history cursor and active topics mapped from topic ID
    * to last-seen timestamp; and per-polled-thread seen message IDs and initialization flag.

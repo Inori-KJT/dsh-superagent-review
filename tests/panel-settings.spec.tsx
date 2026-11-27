@@ -177,71 +177,27 @@ it('reports a pipeline catalog failure and reloads it without losing the current
   expect(server.settings.pipeline.defaultPipeline).toBe('pl-deploy')
 })
 
-it('toggles several default nodes in the nodes picker, keeps the list open, and saves the ids', async () => {
+it('shows live assigned nodes and saves the selected source repositories, including an empty selection', async () => {
+  server.settings.sources.github = { enabled: true, config: { repositories: ['acme/one', 'acme/two'] } }
+  server.settings.pipeline.defaultEnvironments = ['obsolete']
+  server.nodes[0]!.runId = 'run-42'
   await mount()
   await click(zh['tab.execution'])
   await click(find(zh['tab.settings'], '.dt-status-head button'))
-  expect(server.requests.filter(request => request.path === 'pipeline-nodes')).toHaveLength(1)
-  const combo = field<HTMLInputElement>(zh.pipelineNodes)
-  const options = () => all('.dt-pipeline-option').map(option => option.textContent)
-  expect(combo.value).toBe('')
-  await act(async () => { combo.focus() })
-  await settle()
-  expect(options()).toEqual(['节点A（node-a）· 10.0.0.1', '节点B（node-b）· 10.0.0.2', 'GPU 节点C（node-c）· 10.0.0.3'])
-  await click('节点A（node-a）· 10.0.0.1')
-  // 多选：点选后列表保持打开，已选项带对勾，可继续筛选再选
-  expect(options()).toEqual(['✓节点A（node-a）· 10.0.0.1', '节点B（node-b）· 10.0.0.2', 'GPU 节点C（node-c）· 10.0.0.3'])
-  await type(combo, 'gpu')
-  expect(options()).toEqual(['GPU 节点C（node-c）· 10.0.0.3'])
-  await click('GPU 节点C（node-c）· 10.0.0.3')
-  expect(options()).toEqual(['✓GPU 节点C（node-c）· 10.0.0.3'])
-  expect(combo.value).toBe('gpu')
-  await act(async () => { combo.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
-  expect(options()).toEqual([])
-  expect(combo.value).toBe('节点A（node-a）· 10.0.0.1、GPU 节点C（node-c）· 10.0.0.3')
-  expect(all('.dt-node-chip').map(chip => chip.textContent))
-    .toEqual(['节点A（node-a）· 10.0.0.1✕', 'GPU 节点C（node-c）· 10.0.0.3✕'])
+  expect(text()).toContain('占用中 · run-42')
+  expect(text()).not.toContain('obsolete')
+  const boxes = () => all('fieldset.dt-field input[type=checkbox]') as HTMLInputElement[]
+  expect(boxes().map(box => box.checked)).toEqual([true, true])
+  await click(boxes()[0]!)
   await click(zh.save)
-  expect(server.settings.pipeline.defaultEnvironments).toEqual(['node-a', 'node-c'])
-  const saved = server.requests.find(request => request.method === 'PUT' && request.path === 'settings/pipeline')
-  expect(saved?.body).toMatchObject({ value: { defaultEnvironments: ['node-a', 'node-c'] } })
-})
-
-it('shows the current run and refreshes released verification nodes without discarding the selection', async () => {
-  server.settings.pipeline.defaultEnvironments = ['node-a', 'node-b']
-  server.nodes = server.nodes.map(node => ({ ...node, runId: node.id === 'node-a' ? 'run-42' : null }))
-  await mount()
-  await click(zh['tab.execution'])
-  await click(find(zh['tab.settings'], '.dt-status-head button'))
-  const chips = () => all('.dt-node-chip').map(chip => chip.textContent)
-  expect(chips()[0]).toContain('占用中 · run-42')
-  expect(chips()[1]).toContain('空闲')
-  server.nodes[0]!.runId = null
+  expect(server.settings.pipeline.verificationRepositories).toEqual(['acme/two'])
+  await click(boxes()[1]!)
+  await click(zh.save)
+  expect(server.settings.pipeline.verificationRepositories).toEqual([])
+  server.nodes = []
   await click(zh.pipelineNodesReload)
-  expect(chips()[0]).toContain('空闲')
-  expect(chips()).toHaveLength(2)
-})
-
-it('removes a default node with its chip, including one the node list no longer knows', async () => {
-  server.settings = { ...server.settings, pipeline: { ...server.settings.pipeline, defaultEnvironments: ['node-b', 'gone-node'] } }
-  await mount()
-  await click(zh['tab.execution'])
-  await click(find(zh['tab.settings'], '.dt-status-head button'))
-  const combo = field<HTMLInputElement>(zh.pipelineNodes)
-  expect(combo.value).toBe('节点B（node-b）· 10.0.0.2、gone-node（当前配置；不在节点列表中）')
-  // 点一次 gone-node 的移除钮即可清掉；列表外 id 同样以胶囊展示与移除
-  await click(zh.pipelineNodeRemove.replace('{node}', 'gone-node'))
-  expect(combo.value).toBe('节点B（node-b）· 10.0.0.2')
-  await act(async () => { combo.focus() })
-  await settle()
-  const options = () => all('.dt-pipeline-option').map(option => option.textContent)
-  // 列表外 id 从配置移除后不再出现在下拉中；已选节点带对勾，再点一次即取消
-  expect(options()).toEqual(['节点A（node-a）· 10.0.0.1', '✓节点B（node-b）· 10.0.0.2', 'GPU 节点C（node-c）· 10.0.0.3'])
-  await click('✓节点B（node-b）· 10.0.0.2')
-  expect(options()).toEqual(['节点A（node-a）· 10.0.0.1', '节点B（node-b）· 10.0.0.2', 'GPU 节点C（node-c）· 10.0.0.3'])
-  expect(combo.value).toBe('')
-  await click(zh.save)
-  expect(server.settings.pipeline.defaultEnvironments).toEqual([])
+  expect(text()).toContain(zh.pipelineNodesEmpty)
+  expect(text()).not.toContain('run-42')
 })
 
 it('saves the default deploy strategy typed into its field', async () => {
@@ -280,15 +236,11 @@ it('reports a node list failure and reloads it without losing the current nodes'
   await mount()
   await click(zh['tab.execution'])
   await click(find(zh['tab.settings'], '.dt-status-head button'))
-  expect(text()).toContain('无法加载节点列表，仍保留当前配置：worktable stopped')
-  const combo = field<HTMLInputElement>(zh.pipelineNodes)
-  expect(combo.disabled).toBe(true)
-  expect(combo.value).toBe('node-a')
+  expect(text()).toContain('无法加载可用节点：worktable stopped')
+  expect(all('.dt-node-chip')).toEqual([])
   server.nodeError = undefined
   await click(zh.pipelineNodesReload)
-  expect(combo.disabled).toBe(false)
-  expect(combo.value).toBe('节点A（node-a）· 10.0.0.1')
-  expect(server.settings.pipeline.defaultEnvironments).toEqual(['node-a'])
+  expect(text()).toContain('节点A（node-a） · 10.0.0.1')
 })
 
 it('shows save and discard only while a settings block has edits, at the end of that block', async () => {

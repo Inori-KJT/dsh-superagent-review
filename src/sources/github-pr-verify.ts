@@ -2,14 +2,14 @@
  *  Each polling round lists the repository's open PRs, compares their head SHAs against a stored baseline, and
  *  submits the configured default pipeline for a new PR or a new push to one. PRs authored by the agent account
  *  are excluded: the worker Session already verifies those before delivery. Result comments go back on the PR. */
-import { verificationNodeTargets } from '../pipeline-nodes.ts'
+import { sourceRepositories, verificationAllowed } from '../verification-repositories.ts'
 import { recordPull, recordVerification } from './review-evidence.ts'
 import { z } from 'zod'
 import { key, type OutboundMessage } from '../core/index.ts'
 import { sameName } from '../infra/text.ts'
 import type { Tally } from '../infra/commands.ts'
 import { KV } from '../kv.ts'
-import { githubChannel, SOURCE } from './github-trigger.ts'
+import { githubChannel, githubRepository, SOURCE } from './github-trigger.ts'
 import { pause } from './poll.ts'
 import type { PipelineRunStatus, SourceContext } from './host.ts'
 
@@ -26,7 +26,7 @@ type PrSummary = z.infer<typeof PrSummarySchema>
 /** A submitted pipeline run still awaiting its result comment on the PR. */
 export interface PrVerifyRun { runId: string; pipelineName: string; pr: number; url: string; sha: string; at: string }
 /** PR verification state: the open-PR head SHA baseline, and runs awaiting their result comment. */
-export interface PrVerifyState { prs: Record<string, string>; runs: Record<string, PrVerifyRun> }
+export interface PrVerifyState { paused?: boolean; prs: Record<string, string>; runs: Record<string, PrVerifyRun> }
 /** The slice of a polling round this path needs; structurally compatible with the github Source's `Round`. */
 export interface PrVerifyRound { started: string; signal?: AbortSignal | undefined; failures: string[]; tally: Tally }
 
@@ -69,19 +69,45 @@ export async function pollPrVerification(ctx: SourceContext, round: PrVerifyRoun
   const config = pipeline.config()
   const off = platform !== 'gitcode' || !config.prVerification || !config.defaultPipeline
   const source = ctx.config(SOURCE)
-  if (off || !source) {
-    if (source && platform === 'gitcode' && config.prVerification && !config.defaultPipeline && !warnedNoPipeline.has(ctx)) {
-      warnedNoPipeline.add(ctx)
-      log('PR verification is on but no default pipeline is configured; no runs are submitted')
-    }
-    if (ctx.state.get(KV.github.prVerify) !== undefined) ctx.state.set(KV.github.prVerify, undefined)
-    return
+  const repositories = sourceRepositories(source)
+  if (!repositories.length && source) repositories.push(ctx.deployment.repository)
+  const selected = off ? [] : repositories.filter(repository => verificationAllowed(config.verificationRepositories, repository))
+  const legacy = ctx.state.get(KV.github.prVerify)
+  if (legacy) ctx.atomic(() => {
+    const primary = KV.github.repositoryVerification(ctx.deployment.repository.toLowerCase())
+    if (!ctx.state.get(primary)) ctx.state.set(primary, legacy)
+    ctx.state.set(KV.github.prVerify, undefined)
+  })
+  if (source && platform === 'gitcode' && config.prVerification && !config.defaultPipeline && !warnedNoPipeline.has(ctx)) {
+    warnedNoPipeline.add(ctx)
+    log('PR verification is on but no default pipeline is configured; no runs are submitted')
   }
-  const prs = await ctx.commands.withSignal(round.signal).pages(PrSummarySchema, 'pulls?state=open&per_page=100', round.tally)
-  const { login } = ctx.deployment.github
-  const storedValue = ctx.state.get(KV.github.prVerify)
+  for (const stateKey of ctx.state.keys(KV.github.repositoryVerification)) {
+    const repository = stateKey.slice(KV.github.repositoryVerification.prefix.length)
+    if (verificationAllowed(selected, repository)) continue
+    const runs = ctx.state.get(stateKey)?.runs ?? {}
+    if (!off && verificationAllowed(repositories, repository) && Object.keys(runs).length) {
+      ctx.state.set(stateKey, { paused: true, prs: {}, runs })
+      attach(ctx, Object.values(runs), round.signal, log)
+    } else ctx.state.set(stateKey, undefined)
+  }
+  for (const repository of selected) {
+    if (round.signal?.aborted) return
+    try { await pollRepositoryVerification(ctx, repository, pipeline, config, round, log) }
+    catch (error) { round.failures.push(`pr verification ${repository}: ${String(error)}`) }
+  }
+}
+
+async function pollRepositoryVerification(ctx: SourceContext, repository: string, pipeline: NonNullable<SourceContext['pipeline']>,
+  config: ReturnType<typeof pipeline.config>, round: PrVerifyRound, log: (text: string) => void) {
+  const stateKey = KV.github.repositoryVerification(repository.toLowerCase())
+  const commands = sameName(repository, ctx.commands.repository) ? ctx.commands
+    : ctx.commandsFor?.(repository) ?? ctx.commands.forRepository(repository)
+  const prs = await commands.withSignal(round.signal).pages(PrSummarySchema, 'pulls?state=open&per_page=100', round.tally)
+  const { login } = commands.deployment.github
+  const storedValue = ctx.state.get(stateKey)
   // The first round after enabling baselines the open PRs without submitting runs, mirroring the no-backfill streams.
-  const first = storedValue === undefined
+  const first = storedValue === undefined || storedValue.paused
   const stored = storedValue ?? emptyState()
   // The new SHA baseline covers exactly the open, non-agent PRs; closed PRs drop out and a reopened PR triggers again.
   const listed: Record<string, string> = {}
@@ -98,14 +124,17 @@ export async function pollPrVerification(ctx: SourceContext, round: PrVerifyRoun
     if (stored.prs[String(pr.number)] === undefined || stored.prs[String(pr.number)] !== sha) fresh.push({ pr, sha })
   }
   if (first) {
-    ctx.atomic(() => ctx.state.set(KV.github.prVerify, { prs: listed, runs: {} }))
+    ctx.atomic(() => ctx.state.set(stateKey, { prs: listed, runs: stored.runs }))
+    attach(ctx, Object.values(stored.runs), round.signal, log)
     return
   }
   const submitted: Record<string, PrVerifyRun> = {}
   for (const { pr, sha } of fresh) {
+    const latest = pipeline.config()
+    if (!latest.prVerification || !verificationAllowed(latest.verificationRepositories, repository)) return
     const branch = pr.head?.ref
     if (!branch) { log(`PR #${pr.number} lists no head ref; pipeline verification skipped`); continue }
-    const body: Record<string, unknown> = { branch, ...verificationNodeTargets(config.defaultEnvironments) }
+    const body: Record<string, unknown> = { branch }
     if (config.defaultStrategy) body.strategy = config.defaultStrategy
     try {
       const run = await pipeline.run(config.defaultPipeline, body)
@@ -121,7 +150,7 @@ export async function pollPrVerification(ctx: SourceContext, round: PrVerifyRoun
       }
       if (reserved(error)) {
         const text = `流水线验证未能启动：目标节点已被其他用户预留（${String(error instanceof Error ? error.message : error)}）。`
-        comment(ctx, key('pr-verify-reserved', String(pr.number), sha), pr.number, pr.html_url, text)
+        comment(ctx, key('pr-verify-reserved', repository.toLowerCase(), String(pr.number), sha), pr.number, pr.html_url, text)
         continue // The SHA advances so a held reservation does not retry forever.
       }
       // Other failures fail the round and leave the PR's stored SHA unchanged, so the next round retries it.
@@ -131,8 +160,8 @@ export async function pollPrVerification(ctx: SourceContext, round: PrVerifyRoun
     }
   }
   const pending = ctx.atomic(() => {
-    const runs = { ...ctx.state.get(KV.github.prVerify)?.runs, ...submitted }
-    ctx.state.set(KV.github.prVerify, { prs: listed, runs })
+    const runs = { ...ctx.state.get(stateKey)?.runs, ...submitted }
+    ctx.state.set(stateKey, { prs: listed, runs })
     return Object.values(runs)
   })
   attach(ctx, pending, round.signal, log)
@@ -181,7 +210,7 @@ export async function waitForPrRun(ctx: SourceContext, run: PrVerifyRun, signal?
           recordVerification(ctx, { ...run, state: status.status === 'success' ? 'success' : 'failed', ...(share && { link: share.url }) })
           comment(ctx, key('pr-verify', run.runId), run.pr, run.url, prVerifyCommentText(run, status, share ?? undefined))
         }
-        forget(ctx, run.runId)
+        forget(ctx, run)
         return
       }
       if (Date.now() - started >= cap) {
@@ -198,13 +227,16 @@ export async function waitForPrRun(ctx: SourceContext, run: PrVerifyRun, signal?
 }
 
 /** Removes one settled run from the persisted state; the SHA baseline is unaffected. */
-function forget(ctx: SourceContext, runId: string): void {
+function forget(ctx: SourceContext, run: PrVerifyRun): void {
+  const runId = run.runId
+  const repository = githubRepository(run.url) ?? ctx.deployment.repository
+  const stateKey = KV.github.repositoryVerification(repository.toLowerCase())
   ctx.atomic(() => {
-    const state = ctx.state.get(KV.github.prVerify)
+    const state = ctx.state.get(stateKey)
     if (!state || !(runId in state.runs)) return
     const runs = { ...state.runs }
     delete runs[runId]
-    ctx.state.set(KV.github.prVerify, { ...state, runs })
+    ctx.state.set(stateKey, { ...state, runs })
   })
 }
 

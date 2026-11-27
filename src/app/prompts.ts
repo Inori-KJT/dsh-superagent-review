@@ -115,7 +115,7 @@ export function pipelineSection(pipeline: Settings['pipeline']): { key: 'runtime
     ? `${named}。否则调用 pipeline_run，省略 pipeline 参数以运行已配置的默认流水线「${pipeline.defaultPipeline}」。默认流水线不适用时，传入 pipeline_list 返回的流水线 ID 或准确名称。`
     : `${named}。否则调用 pipeline_list，并传入与改动匹配的流水线 ID 或准确名称。`
   const defaults = [
-    pipeline.defaultEnvironments.length ? `调用 pipeline_run 时省略 environments 参数会使用已配置的默认节点（${pipeline.defaultEnvironments.join(', ')}），每次选择一个空闲节点，全部占用时在流水线排队` : '',
+    '仅在来源仓库启用验证时运行。省略 environments 时，从当前分配给 superagent 的节点中选择一个空闲节点，全部占用时排队',
     pipeline.defaultStrategy ? `调用 pipeline_run 时省略 strategy 参数会使用已配置的默认部署策略「${pipeline.defaultStrategy}」` : '',
   ].filter(Boolean).join('。')
   const tail = defaults ? `除非来源消息要求其他目标，否则省略这些参数。` : ''

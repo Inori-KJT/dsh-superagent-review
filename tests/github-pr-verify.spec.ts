@@ -72,7 +72,7 @@ function stubGithub(routes: Record<string, unknown>): string[] {
 }
 
 const round = (signal?: AbortSignal): PrVerifyRound => ({ started: '2026-11-12T00:00:00Z', failures: [], tally: { skipped: 0 }, signal })
-const stateOf = (h: ReturnType<typeof host>) => h.store.get(KV.github.prVerify)
+const stateOf = (h: ReturnType<typeof host>) => h.store.get(KV.github.repositoryVerification('acme/widgets'))
 const runOf = (number: number, sha: string): PrVerifyRun =>
   ({ runId: 'r1', pipelineName: '部署验证', pr: number, url: pr(number).html_url, sha, at: '2026-11-12T00:00:00Z' })
 
@@ -88,6 +88,33 @@ describe('github PR verification', () => {
     expect(p.run).not.toHaveBeenCalled()
     expect(h.sent).toEqual([])
     expect(stateOf(h)).toEqual({ prs: { 7: 'abc7000000', 9: 'abc9000000' }, runs: {} })
+  })
+
+  it('isolates matching PR numbers across sources and baselines again after deselection', async () => {
+    const p = fakePort({ verificationRepositories: ['acme/second'] })
+    const h = host({ pipeline: p.pipeline })
+    const settings = h.store.settings()
+    h.store.saveSettings({ ...settings, sources: { github: { enabled: true, config: { repositories: ['acme/widgets', 'Acme/Second'] } } } })
+    const revisions = new Map([['Acme/Second', 'one'], ['acme/widgets', 'one']])
+    const reads: string[] = []
+    vi.spyOn(Commands.prototype, 'run').mockImplementation(async function(this: Commands) {
+      reads.push(this.repository)
+      return JSON.stringify([[{ ...pr(7, revisions.get(this.repository)), html_url: `https://gitcode.com/${this.repository}/merge_requests/7` }]])
+    })
+    await pollPrVerification(h, round())
+    expect(reads).toEqual(['Acme/Second'])
+    p.set({ verificationRepositories: ['acme/widgets', 'acme/second'] })
+    revisions.set('Acme/Second', 'two')
+    await pollPrVerification(h, round())
+    await vi.waitFor(() => expect(h.sent).toHaveLength(1))
+    expect(h.sent[0]?.channel.address.url).toContain('Acme/Second/')
+    p.set({ verificationRepositories: [] })
+    await pollPrVerification(h, round())
+    expect(h.store.get(KV.github.repositoryVerification('acme/second'))).toBeUndefined()
+    p.set({ verificationRepositories: ['acme/second'] })
+    revisions.set('Acme/Second', 'three')
+    await pollPrVerification(h, round())
+    expect(p.run).toHaveBeenCalledTimes(1)
   })
 
   it('submits the default pipeline for a new PR, waits, and comments the success result on the PR conversation', async () => {
@@ -167,7 +194,7 @@ describe('github PR verification', () => {
     await pollPrVerification(h, round())
     stubGithub({ pulls: [pr(7)] })
     await pollPrVerification(h, round())
-    expect(p.run).toHaveBeenCalledWith('pl-1', { branch: 'fix-7', environmentIds: ['node-a'], alternativeEnvironmentIds: ['node-b'], strategy: 'xds-1' })
+    expect(p.run).toHaveBeenCalledWith('pl-1', { branch: 'fix-7', strategy: 'xds-1' })
     await vi.waitFor(() => expect(h.sent).toHaveLength(1))
   })
 
@@ -273,7 +300,7 @@ describe('github PR verification', () => {
     await pollPrVerification(h, round())
     expect(p.run).toHaveBeenCalledTimes(1)
     expect(h.sent).toEqual([{
-      id: key('pr-verify-reserved', '7', 'sha-2'), channel: githubChannel(7, pr(7).html_url),
+      id: key('pr-verify-reserved', 'acme/widgets', '7', 'sha-2'), channel: githubChannel(7, pr(7).html_url),
       text: '流水线验证未能启动：目标节点已被其他用户预留（node-a reserved by bob）。', kind: 'notice',
     }])
     // The SHA advanced, so the held reservation is not retried on later rounds.

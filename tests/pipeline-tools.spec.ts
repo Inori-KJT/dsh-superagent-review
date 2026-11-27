@@ -32,7 +32,7 @@ function fakeService(overrides: Partial<WorktablePipelineService> = {}): Worktab
       ? { id: 'pl-1', name: '部署验证', stages: [{ id: 's1', name: '检查', kind: 'simulate' }, { id: 's2', name: '测试', kind: 'http' }], defaults: { branch: 'main' } }
       : null },
     async save(pipeline, options) { calls.push(`save:${JSON.stringify(pipeline)}:${options?.by}`); return { ok: true, created: true, pipeline } },
-    async run(pipelineId, body, options) { calls.push(`run:${pipelineId}:${JSON.stringify(body)}:${options?.by}`); return { ok: true, accepted: true, runId: 'svc-run-1', pipelineId, pipelineName: '部署验证' } },
+    async runVerification(pipelineId, body, options) { calls.push(`run:${pipelineId}:${JSON.stringify(body)}:${options?.by}`); return { ok: true, accepted: true, runId: 'svc-run-1', pipelineId, pipelineName: '部署验证' } },
     async status() { calls.push('status'); return { state: 'finished', status: 'success', source: 'live' } },
     async log() { calls.push('log'); return { text: 'tail', baseLen: 0, endLen: 4, truncated: false, revision: 1 } },
     async cancel() { calls.push('cancel'); return { ok: true, state: 'running' } },
@@ -79,7 +79,7 @@ describe('in-process service backend', () => {
 
   it('translates a 403 reserved rejection into a retry/blocked hint', async () => {
     const reserved = Object.assign(new Error('节点已被预留给其他用户：节点A(10.0.0.1) 预留给 u1，至 2026-11-06T10:00:00.000Z'), { status: 403, code: 'reserved' })
-    const service = fakeService({ async run() { throw reserved } })
+    const service = fakeService({ async runVerification() { throw reserved } })
     const client = new PipelineClient(fakeCtx(service), () => settings())
     await expect(tool(client, 'pipeline_run')({ pipeline: 'pl-1' })).rejects.toThrow(/retry in 10-15 minutes|预留给其他用户/)
   })
@@ -486,7 +486,7 @@ describe('pipeline selection', () => {
   const runTool = (client: PipelineClient, pipeline?: Partial<PipelineConfig>) => {
     const found = pipelineTools(client, () => settings(pipeline).pipeline).find(t => t.name === 'pipeline_run')
     if (!found) throw new Error('tool pipeline_run missing')
-    return (args: unknown) => found.execute(args, new AbortController().signal)
+    return async (args: unknown) => found.execute(found.schema.parse(args), new AbortController().signal)
   }
 
   it('runs the configured default pipeline when the call names none', async () => {
@@ -512,25 +512,24 @@ describe('pipeline selection', () => {
     expect(service.calls.filter(call => call.startsWith('run:'))).toEqual(['run:pl-2:{}:superagent'])
   })
 
-  it('runs on the configured default nodes and strategy when the call names neither', async () => {
+  it('ignores legacy default nodes and keeps the configured strategy', async () => {
     const service = fakeService()
     const client = new PipelineClient(fakeCtx(service), () => settings())
     const run = runTool(client, { defaultEnvironments: ['node-a', 'node-b'], defaultStrategy: 'xds-1.2' })
     await run({ pipeline: 'pl-1' })
     expect(service.calls.filter(call => call.startsWith('run:')))
-      .toEqual(['run:pl-1:{"environmentIds":["node-a"],"alternativeEnvironmentIds":["node-b"],"strategy":"xds-1.2"}:superagent'])
+      .toEqual(['run:pl-1:{"strategy":"xds-1.2"}:superagent'])
   })
 
-  it('prefers the call\'s environments and strategy over the configured defaults, and an explicit empty environment list wins too', async () => {
+  it('prefers the call\'s environments and strategy over the configured defaults, and rejects an explicit empty environment list', async () => {
     const service = fakeService()
     const client = new PipelineClient(fakeCtx(service), () => settings())
     const run = runTool(client, { defaultEnvironments: ['node-a'], defaultStrategy: 'xds-1.2' })
     await run({ pipeline: 'pl-1', environments: ['node-b'], strategy: 'xds-2.0' })
     // environments:[] 逐项覆盖（显式无节点运行），strategy 未指定仍落到配置默认
-    await run({ pipeline: 'pl-1', environments: [] })
+    await expect(run({ pipeline: 'pl-1', environments: [] })).rejects.toThrow()
     expect(service.calls.filter(call => call.startsWith('run:')))
-      .toEqual(['run:pl-1:{"environmentIds":["node-b"],"strategy":"xds-2.0"}:superagent',
-        'run:pl-1:{"environmentIds":[],"strategy":"xds-1.2"}:superagent'])
+      .toEqual(['run:pl-1:{"environmentIds":["node-b"],"strategy":"xds-2.0"}:superagent'])
   })
 
   it('refuses a run that names no pipeline and has no default, without listing or running', async () => {
@@ -600,6 +599,21 @@ describe('run share comment', () => {
     expect(pipelineShareNotice(ticket, undefined, accepted, share)).toBeUndefined()
   })
 
+  it('enforces source selection for newly registered tools and for an already-open worker', async () => {
+    const service = fakeService()
+    let selected: string[] = ['acme/widgets']
+    const host = {
+      pipelineDefaults: () => settings({ verificationRepositories: selected }).pipeline,
+      pipeline: new PipelineClient(fakeCtx(service), () => settings()),
+      github: { deployment: { github: { login: 'agent' } }, config: () => ({ repositories: ['acme/widgets'] }), triggers: { get: issueTrigger } },
+    } as unknown as ExecutorToolsHost
+    const run = executorTools(host, ticket).find(tool => tool.name === 'pipeline_run')!
+    selected = ['acme/other']
+    await expect(run.execute({ pipeline: 'pl-1' }, new AbortController().signal)).rejects.toThrow('disabled for this repository')
+    expect(executorTools(host, ticket).some(tool => tool.name === 'pipeline_run')).toBe(false)
+    expect(service.calls).toEqual([])
+  })
+
   it('posts the share comment from a worker Session pipeline_run, but not for a PR-origin ticket', async () => {
     const service = fakeService({ async share() { return { ok: true, id: '42', url: share.url } } })
     const stub = (trigger: Trigger) => {
@@ -635,22 +649,30 @@ describe('node list', () => {
     new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
   it('serves the in-process service environments when the service provides them', async () => {
-    const service = fakeService({ environments: async () => [{ id: 'node-a', name: '节点A', ip: '10.0.0.1' }] })
+    const service = fakeService({ assignedVerificationNodes: async () => [{ id: 'node-a', name: '节点A', ip: '10.0.0.1' }] })
     const client = new PipelineClient(fakeCtx(service), () => settings())
     expect(await client.environments()).toEqual([{ id: 'node-a', name: '节点A', ip: '10.0.0.1' }])
   })
 
-  it('falls back to the HTTP config read when the in-process service provides no environments (current worktable shape)', async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input)
-      if (url.endsWith('/verification-nodes')) return jsonResponse(404, {})
-      if (url.endsWith('/auth/login')) return new Response(null, { status: 302, headers: { 'set-cookie': 'dsh_auth_x=tok; Path=/' } })
-      expect(url.endsWith('/api/worktable/pipeline')).toBe(true)
-      return jsonResponse(200, { config: { environments: [{ id: 'node-a' }] } })
-    })
-    vi.stubGlobal('fetch', fetchMock)
-    const client = new PipelineClient(fakeCtx(fakeService()), () => settings({ auth: { username: 'bot', password: 'secret' } }))
-    expect(await client.environments()).toEqual([{ id: 'node-a', name: 'node-a' }])
+  it('fails closed on a legacy worktable without assignment support', async () => {
+    const legacy = fakeService({ runVerification: undefined })
+    const client = new PipelineClient(fakeCtx(legacy), () => settings())
+    await expect(client.run('pl-1')).rejects.toThrow('assigned nodes')
+    expect(legacy.calls).toEqual([])
+  })
+
+  it('never retries an unsupported HTTP verification route through unrestricted endpoints', async () => {
+    const paths: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const path = new URL(String(input)).pathname
+      paths.push(path)
+      if (path === '/auth/login') return new Response(null, { status: 302, headers: { 'set-cookie': 'sid=tok' } })
+      return jsonResponse(404, {})
+    }))
+    const client = new PipelineClient(fakeCtx(), () => settings({ auth: { username: 'bot', password: 'secret' } }))
+    await expect(client.environments()).rejects.toThrow('404')
+    await expect(client.run('pl-1')).rejects.toThrow('404')
+    expect(paths).toEqual(['/auth/login', '/api/worktable/pipeline/assigned-verification-nodes', '/api/worktable/pipeline/verification-run/pl-1'])
   })
 
   it('reads active and idle leases from the verification endpoint and strips unrelated fields', async () => {
@@ -666,13 +688,13 @@ describe('node list', () => {
   it('sanitizes the HTTP node list: no credentials surface, blank names fall back to the id', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
-      if (url.endsWith('/verification-nodes')) return jsonResponse(404, {})
       if (url.endsWith('/auth/login')) return new Response(null, { status: 302, headers: { 'set-cookie': 'dsh_auth_x=tok; Path=/' } })
-      return jsonResponse(200, { config: { environments: [
+      expect(url).toMatch(/assigned-verification-nodes$/)
+      return jsonResponse(200, [
         { id: 'node-a', name: '节点A', ip: '10.0.0.1', user: 'root', pass: 'node-secret' },
         { id: 'node-b', name: '', user: 'root', pass: 'node-secret' },
         'junk',
-      ] } })
+      ])
     })
     vi.stubGlobal('fetch', fetchMock)
     const client = new PipelineClient(fakeCtx(undefined), () => settings({ auth: { username: 'bot', password: 'secret' } }))
@@ -795,9 +817,9 @@ it('executes the skill examples through the real tool schemas and a stateful pip
     async list() { return saved ? [{ id: String(saved.id), name: String(saved.name), stageCount: 1, defaults: {} }] : [] },
     async get(id) { return id === saved?.id ? saved! : null },
     async save(definition) { saved = structuredClone(definition); return { ok: true, created: true, pipeline: saved } },
-    async run(id, body) {
+    async runVerification(id, body) {
       expect(id).toBe(saved?.id)
-      expect(body).toEqual({ environmentIds: [], presets: [] })
+      expect(body).toEqual({ presets: [] })
       submitted.push(id)
       return { ok: true, accepted: true, runId: 'returned-run-id', pipelineId: id, pipelineName: String(saved?.name) }
     },

@@ -1,3 +1,5 @@
+import { verificationAllowed, sourceRepositories } from '../../verification-repositories.ts'
+import { githubRepository } from '../../sources/github-trigger.ts'
 /** Executor Session tools for reading ticket context, acknowledging requests, managing threads, handing back out-of-scope triggers, reporting status, and verifying delivery through worktable pipelines. */
 import { z } from 'zod'
 import { key, liveTicket, type EngineForExecutor, type OutboundMessage, type Ticket, type Trigger } from '../../core/index.ts'
@@ -47,6 +49,15 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
     const notice = pipelineShareNotice(ticket, host.github.triggers.get(ticket.origin.triggerId), run, share)
     if (notice) host.github.notify(notice)
   }
+  const pipelineDefaults = () => {
+    const config = host.pipelineDefaults()
+    if (!config.verificationRepositories) return config
+    const trigger = host.github.triggers.get(ticket.origin.triggerId)
+    const repository = githubRepository(trigger?.channel?.address.url || trigger?.url || '')
+    const available = sourceRepositories(host.github.config('github'))
+    return { ...config, verification: config.verification && verificationAllowed(config.verificationRepositories, repository)
+      && verificationAllowed(available, repository) }
+  }
   return [
     ...(host.review?.enabled(ticket) ? [tool({
       name:'orchestrator_pre_review',description:'Run independent read-only pre-PR review on the committed ticket checkout before opening a PR. Provide the target base SHA and test evidence.',
@@ -54,7 +65,7 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
       execute:(args,signal)=>host.review!.preflight(ticket,args.base_sha,args.test_evidence,signal),
     })] : []),
     ...imagesTools(host.images),
-    ...pipelineTools(host.pipeline, () => host.pipelineDefaults(), shareRun),
+    ...pipelineTools(host.pipeline, pipelineDefaults, shareRun),
     readTool('Read one page of a resource of this ticket that the resource parameter lists. Follow next_offset, and next_resource where a page names one.',
       true, (resource, offset, limit, signal) => readResource(host.resources, resource, offset, limit, ticketId, signal)),
     tool({

@@ -114,7 +114,7 @@ it('renders the worker Pipeline verification section from the pipeline settings'
   expect(pipelineSection(disabled.pipeline).text).not.toContain('deploy-verify')
   const withRunDefaults = SettingsSchema.parse({ pipeline: { defaultEnvironments: ['node-a', 'node-b'], defaultStrategy: 'xds-1.2' } })
   expect(pipelineSection(withRunDefaults.pipeline).text)
-    .toContain('调用 pipeline_run 时省略 environments 参数会使用已配置的默认节点（node-a, node-b）')
+    .toContain('从当前分配给 superagent 的节点中选择一个空闲节点')
   expect(pipelineSection(withRunDefaults.pipeline).text)
     .toContain('调用 pipeline_run 时省略 strategy 参数会使用已配置的默认部署策略「xds-1.2」')
   expect(pipelineSection(withRunDefaults.pipeline).text).toContain('省略这些参数')

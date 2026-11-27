@@ -3,7 +3,6 @@
  * `worktable-pipeline` cordis service (no HTTP, no authentication), and fall back to the worktable
  * web API over HTTP with the dedicated `pipeline.auth` account when the service is unavailable.
  */
-import { verificationNodeTargets } from '../../pipeline-nodes.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
 import type { Settings } from '../../policy.ts'
@@ -42,12 +41,12 @@ export interface WorktablePipelineService {
   get?(pipelineId: string): Promise<Record<string, unknown> | null>
   /** Create or replace one pipeline definition; `by` is the run-attribution account written as updatedBy. */
   save?(pipeline: Record<string, unknown>, options?: { by?: string }): Promise<{ ok: true; created: boolean; pipeline: Record<string, unknown> }>
-  run(pipelineId: string, body?: Record<string, unknown>, options?: { by?: string }): Promise<PipelineRun>
+  runVerification?(pipelineId: string, body?: Record<string, unknown>, options?: { by?: string }): Promise<PipelineRun>
   status(runId: string): Promise<PipelineStatus>
   log(runId: string, stageId: string, opts?: { revision?: number; sinceEnd?: number; tailLines?: number }): Promise<{ text?: string; append?: string; baseLen: number; endLen: number; truncated: boolean; revision: number } | null>
   cancel(runId: string): Promise<{ ok: boolean; state: 'queued' | 'running' | 'missing' | 'forbidden' }>
   /** Selectable nodes and the run holding each lease. Older services may omit this method. */
-  environments?(): Promise<PipelineNodeOption[]>
+  assignedVerificationNodes?(): Promise<PipelineNodeOption[]>
   /** Execution-record share info, mirroring the worktable page's 执行记录 → 分享: `id` prefers the record's
    *  global sequence number (`no`), `url` is absolute when the worktable's externalAccess is configured and a
    *  site-relative path otherwise (resolved against `pipeline.baseUrl` by the caller). Optional: worktable
@@ -138,15 +137,9 @@ class HttpPipelineBackend extends WorktableWebApi implements WorktablePipelineSe
     return { ok: true, created: !current, pipeline: stamped }
   }
 
-  /** The current endpoint only exposes node identities and lease owners. For older worktables,
-   *  project the general config onto the same allowlist and leave occupancy unknown. */
-  async environments(): Promise<PipelineNodeOption[]> {
-    const response = await this.request('/api/worktable/pipeline/verification-nodes')
-    const legacy = response.status === 404
-    const data = legacy
-      ? await this.json(await this.request('/api/worktable/pipeline'), 'Pipeline node list')
-      : await this.json(response, 'Verification nodes')
-    const environments = legacy ? data?.config?.environments : data
+  async assignedVerificationNodes(): Promise<PipelineNodeOption[]> {
+    const response = await this.request('/api/worktable/pipeline/assigned-verification-nodes')
+    const environments = await this.json(response, 'Assigned verification nodes')
     if (!Array.isArray(environments)) throw new Error('Invalid pipeline node list')
     return environments
       .filter((e: any) => e && typeof e.id === 'string' && e.id)
@@ -154,13 +147,13 @@ class HttpPipelineBackend extends WorktableWebApi implements WorktablePipelineSe
         id: e.id,
         name: typeof e.name === 'string' && e.name ? e.name : e.id,
         ...(typeof e.ip === 'string' && e.ip ? { ip: e.ip } : {}),
-        ...(!legacy && (e.runId === null || typeof e.runId === 'string') ? { runId: e.runId } : {}),
+        ...((e.runId === null || typeof e.runId === 'string') ? { runId: e.runId } : {}),
       }))
   }
 
-  async run(pipelineId: string, body?: Record<string, unknown>, options?: { by?: string }): Promise<PipelineRun> {
+  async runVerification(pipelineId: string, body?: Record<string, unknown>, options?: { by?: string }): Promise<PipelineRun> {
     const input = { ...(body ?? {}), by: options?.by ?? 'superagent', source: 'api' }
-    const data = await this.json(await this.request(`/api/worktable/pipeline/run/${encodeURIComponent(pipelineId)}`, {
+    const data = await this.json(await this.request(`/api/worktable/pipeline/verification-run/${encodeURIComponent(pipelineId)}`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input),
     }), 'Pipeline run')
     return { ok: true, accepted: true, runId: String(data.runId), pipelineId: String(data.pipelineId), pipelineName: String(data.pipelineName) }
@@ -242,7 +235,7 @@ export class PipelineClient {
     try {
       const anyCtx = this.ctx as any
       const svc = typeof anyCtx.get === 'function' ? anyCtx.get('worktable-pipeline') : anyCtx['worktable-pipeline']
-      return svc && typeof svc.run === 'function' ? svc as WorktablePipelineService : undefined
+      return svc && typeof svc.list === 'function' ? svc as WorktablePipelineService : undefined
     } catch { return undefined }
   }
   private http(): HttpPipelineBackend | undefined {
@@ -276,13 +269,16 @@ export class PipelineClient {
   /** Read node occupancy directly from the worktable managing the leases, including after a panel reload. */
   environments(): Promise<PipelineNodeOption[]> {
     const svc = this.service()
-    if (svc && typeof svc.environments === 'function') return svc.environments()
+    if (svc && typeof svc.assignedVerificationNodes === 'function') return svc.assignedVerificationNodes()
     const http = this.http()
-    if (http) return http.environments()
+    if (http) return http.assignedVerificationNodes()
     return Promise.reject(new PipelineUnavailableError())
   }
-  run(pipelineId: string, body?: Record<string, unknown>): Promise<PipelineRun> {
-    return this.via(backend => backend.run(pipelineId, body, { by: this.settings().pipeline.by }))
+  async run(pipelineId: string, body?: Record<string, unknown>): Promise<PipelineRun> {
+    return this.via(backend => {
+      if (!backend.runVerification) throw new Error('Update tokens-worktable to run verification on assigned nodes.')
+      return backend.runVerification(pipelineId, body, { by: this.settings().pipeline.by })
+    })
   }
   status(runId: string): Promise<PipelineStatus> { return this.via(backend => backend.status(runId)) }
   log(runId: string, stageId: string, opts?: { revision?: number; sinceEnd?: number; tailLines?: number }) { return this.via(backend => backend.log(runId, stageId, opts)) }
@@ -384,16 +380,17 @@ export function pipelineTools(pipeline: PipelineClient, defaults: () => Settings
     }),
     tool({
       name: 'pipeline_run',
-      description: 'Submit a worktable pipeline run for pre-delivery verification (accepted into the execution queue, runs asynchronously; its share content is also posted on the ticket\'s source conversation); observe it with pipeline_wait, never by polling pipeline_status. Omit the pipeline argument to run the configured default pipeline; omitted environments and strategy arguments likewise use the defaults configured in the management panel.',
+      description: 'Submit a worktable pipeline run for pre-delivery verification (accepted into the execution queue, runs asynchronously; its share content is also posted on the ticket\'s source conversation); observe it with pipeline_wait, never by polling pipeline_status. Omit the pipeline argument to run the configured default pipeline; omit environments to use one node currently assigned to superagent.',
       schema: z.object({
         pipeline: z.string().min(1).optional().describe('Pipeline id, or its exact name as shown by pipeline_list; omit to use the default pipeline configured in the management panel.'),
         branch: z.string().trim().min(1).max(300).optional().describe('Branch to run with; omit to use the pipeline default.'),
         presets: z.array(z.string().min(1)).optional().describe('Preset task keys to include; omit to use the pipeline default.'),
-        environments: z.array(z.string().min(1)).optional().describe('Target node environment ids; omit to use the default nodes configured in the management panel (an empty array is an explicit no-node run).'),
+        environments: z.array(z.string().min(1)).min(1).optional().describe('Assigned superagent node IDs. Omit to use one currently assigned node.'),
         strategy: z.string().trim().min(1).max(200).optional().describe('Deploy strategy name (DEPLOY_STRATEGY); omit to use the default configured in the management panel.'),
       }).strict(),
       execute: async args => {
         const config = defaults()
+        if (!config.verification) throw new Error('Pipeline verification is disabled for this repository.')
         const requested = args.pipeline ?? config.defaultPipeline
         if (!requested) throw new Error('No pipeline specified and no default pipeline configured: name one in the source message (such as 流水线 <name>) or set the default pipeline in the management panel.')
         const pipelineId = await resolvePipelineId(pipeline, requested)
@@ -401,7 +398,6 @@ export function pipelineTools(pipeline: PipelineClient, defaults: () => Settings
         if (args.branch) body.branch = args.branch
         if (args.presets) body.presets = args.presets
         if (args.environments) body.environmentIds = args.environments
-        else Object.assign(body, verificationNodeTargets(config.defaultEnvironments))
         const strategy = args.strategy ?? config.defaultStrategy
         if (strategy) body.strategy = strategy
         let run: PipelineRun

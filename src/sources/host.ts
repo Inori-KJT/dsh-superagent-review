@@ -43,7 +43,7 @@ export interface PipelineRunStatus {
  */
 export interface PipelinePort {
   /** The pipeline settings the automatic paths read; a live snapshot, not a cached copy. */
-  config(): { prVerification: boolean; defaultPipeline: string; defaultEnvironments: string[]; defaultStrategy: string; waitTimeoutSeconds: number }
+  config(): { verificationRepositories?: string[] | undefined; prVerification: boolean; defaultPipeline: string; defaultEnvironments: string[]; defaultStrategy: string; waitTimeoutSeconds: number }
   run(pipelineId: string, body?: Record<string, unknown>): Promise<{ ok: true; accepted: true; runId: string; pipelineId: string; pipelineName: string }>
   status(runId: string): Promise<PipelineRunStatus>
   /** Execution-record share content (the worktable's 执行记录 → 分享): the record id and an absolute run-link

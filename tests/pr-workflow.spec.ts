@@ -182,6 +182,15 @@ it('never publishes an old verdict after a push during inference', async () => {
   expect(s.workflow()).toMatchObject({ phase: 'queued', head: s.pr.head.sha, rounds: [] })
   expect(h.runtime.store.get(KV.workflow(s.ticket.id))?.repairs).toBe(0)
 })
+it('skips pipeline verification for a reviewed PR outside the selected repositories', async () => {
+  const s = await scenario()
+  const settings = h.runtime.store.settings()
+  h.runtime.store.saveSettings({ ...settings, pipeline: { ...settings.pipeline, verification: true,
+    defaultPipeline: 'smoke', verificationRepositories: ['acme/another'] } })
+  await s.submit()
+  expect(s.workflow().pipeline).toBeUndefined()
+})
+
 it('keeps a worktable submission durable, reconciles ambiguous submissions explicitly and invalidates pre-pipeline sign-off', async () => {
   const s = await scenario()
   s.fix('export const accept = (ok: boolean) => ok\n')
@@ -211,7 +220,7 @@ it('keeps a worktable submission durable, reconciles ambiguous submissions expli
   const retry = 'review-operations/' + s.ticket.id + '/retry-pipeline'
   expect((await h.api('POST', retry, { challenge: s.workflow().challenge })).status).toBe(200)
   expect(await s.step()).toMatchObject({ pipeline: { runId: 'run-1', state: 'running' } })
-  expect(run).toHaveBeenLastCalledWith('smoke', { branch: s.pr.head.sha, environmentIds: ['A'], alternativeEnvironmentIds: ['B'] })
+  expect(run).toHaveBeenLastCalledWith('smoke', { branch: s.pr.head.sha })
   expect(await s.step()).toMatchObject({ pipeline: { state: 'running' } })
   expect(await s.step()).toMatchObject({ phase: 'approval', pipeline: { state: 'passed' }, approvals: [] })
   expect(status).toHaveBeenCalledWith('run-1')

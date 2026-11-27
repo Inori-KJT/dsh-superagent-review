@@ -1,6 +1,4 @@
-/** Searchable worktable pipeline pickers for the Execution settings: one input whose own dropdown its text filters.
- *  The default-pipeline field chooses one entry (closing on pick); the nodes field toggles many entries and keeps
- *  the dropdown open, rendering the selection as removable chips. */
+/** Searchable default pipeline picker and live, read-only verification node inventory. */
 import { useEffect, useId, useState, type KeyboardEvent } from 'react'
 import type { PipelineNodeOption, PipelineOption } from '../app/api.ts'
 import { Button, Icon, InfoTip, Input } from './controls.tsx'
@@ -81,18 +79,8 @@ export function PipelineDefaultField({ value, onChange }: { value: string; onCha
   </div>
 }
 
-const matchesNode = (node: PipelineNodeOption, query: string) => !query
-  || node.name.toLocaleLowerCase().includes(query) || node.id.toLocaleLowerCase().includes(query)
-  || (node.ip ?? '').toLocaleLowerCase().includes(query)
-const nodeLabelOf = (node: PipelineNodeOption) => node.ip ? `${node.name}（${node.id}）· ${node.ip}` : `${node.name}（${node.id}）`
-
-export function PipelineNodesField({ value, onChange }: { value: string[]; onChange: (next: string[]) => void }) {
+export function PipelineNodesField() {
   const { t, call } = usePanel()
-  const inputId = useId()
-  const listId = useId()
-  const [open, setOpen] = useState(false)
-  const [typed, setTyped] = useState<string>()
-  const [active, setActive] = useState(0)
   const [nodes, setNodes] = useState<PipelineNodeOption[]>()
   const [error, setError] = useState<string>()
   const [reloads, setReloads] = useState(0)
@@ -106,7 +94,6 @@ export function PipelineNodesField({ value, onChange }: { value: string[]; onCha
         if (!live) return
         setNodes(list)
         setError(undefined)
-        if (!list.some(node => node.runId !== undefined)) return
       } catch (failure) {
         if (!live) return
         setNodes(undefined)
@@ -117,74 +104,17 @@ export function PipelineNodesField({ value, onChange }: { value: string[]; onCha
     void refresh()
     return () => { live = false; clearTimeout(timer) }
   }, [call, reloads])
-  const current = value.map(id => id.trim()).filter(Boolean)
-  const nodeLabel = (node: PipelineNodeOption) => {
-    const label = nodeLabelOf(node)
-    if (node.runId === undefined) return label
-    return label + ' · ' + (node.runId === null ? t('pipelineNodeIdle') : t('pipelineNodeBusy', { run: node.runId }))
-  }
-  const known = new Set(nodes?.map(node => node.id) ?? [])
-  const labelOfId = (id: string) => {
-    const node = nodes?.find(candidate => candidate.id === id)
-    return node ? nodeLabel(node) : nodes ? t('pipelineNodeMissing', { node: id }) : id
-  }
-  const shown = current.length ? current.map(labelOfId).join('、') : ''
-  const query = (typed ?? '').trim().toLocaleLowerCase()
-  const rows: { key: string; id: string; label: string; selected: boolean }[] = !nodes ? [] : [
-    ...current.filter(id => !known.has(id))
-      .map(id => ({ key: `missing:${id}`, id, label: t('pipelineNodeMissing', { node: id }), selected: true })),
-    ...nodes.filter(node => matchesNode(node, query))
-      .map(node => ({ key: node.id, id: node.id, label: nodeLabel(node), selected: current.includes(node.id) })),
-  ]
-  const optionId = (index: number) => `${listId}-${index}`
-  const openList = () => { setOpen(true); setTyped(undefined); setActive(0) }
-  const close = () => { setOpen(false); setTyped(undefined) }
-  const toggle = (id: string) => {
-    const next = current.includes(id) ? current.filter(entry => entry !== id) : [...current, id]
-    onChange(next)
-  }
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Escape' && open) { event.preventDefault(); close() }
-    else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault()
-      if (!open) { setOpen(true); return }
-      const next = event.key === 'ArrowDown' ? Math.min(active + 1, rows.length - 1) : Math.max(active - 1, 0)
-      setActive(next)
-      document.getElementById(optionId(next))?.scrollIntoView?.({ block: 'nearest' })
-    } else if (event.key === 'Enter' && open) {
-      event.preventDefault()
-      const row = rows[active]
-      if (row) toggle(row.id)
-    }
-  }
   return <div className="dt-field">
-    <span className="dt-field-head"><label htmlFor={inputId}>{t('pipelineNodes')}</label><InfoTip text={t('pipelineNodesHint')} /></span>
-    <div className="dt-pipeline-picker" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) close() }}>
-      <div className="dt-pipeline-combo">
-        <Input id={inputId} type="text" role="combobox" icon={<Icon name="search" />} value={open ? typed ?? shown : shown}
-          placeholder={t('pipelineNodesEmpty')} aria-expanded={open} aria-controls={listId} aria-autocomplete="list"
-          aria-activedescendant={open && rows[active] ? optionId(active) : undefined}
-          spellCheck={false} disabled={!nodes} onFocus={openList}
-          onClick={() => { if (!open) openList() }}
-          onChange={event => { setTyped(event.target.value); setOpen(true); setActive(0) }} onKeyDown={onKeyDown} />
-        <Button variant="outline" size="sm" icon={<Icon name="refresh" />} aria-label={t('pipelineNodesReload')} title={t('pipelineNodesReload')}
-          onClick={() => setReloads(count => count + 1)}>{t('pipelineNodesReload')}</Button>
-        {open && <div role="listbox" id={listId} className="dt-pipeline-options" aria-label={t('pipelineNodes')} aria-multiselectable>
-          {rows.map((row, index) => <button key={row.key} type="button" role="option" id={optionId(index)}
-            aria-selected={row.selected} data-active={index === active || undefined} className="dt-pipeline-option"
-            onMouseEnter={() => setActive(index)} onClick={() => toggle(row.id)}>
-            <span className="dt-pipeline-check" aria-hidden>{row.selected ? '✓' : ''}</span>{row.label}
-          </button>)}
-        </div>}
-      </div>
-      {current.length > 0 && <div className="dt-node-chips">
-        {current.map(id => <span key={id} className="dt-node-chip">
-          {labelOfId(id)}
-          <button type="button" aria-label={t('pipelineNodeRemove', { node: id })} title={t('pipelineNodeRemove', { node: id })}
-            onClick={() => toggle(id)}>✕</button>
-        </span>)}
-      </div>}
-      {error && <p className="dt-error">{t('pipelineNodesListError', { error })}</p>}
+    <div className="dt-field-head"><span>{t('pipelineNodes')}</span><InfoTip text={t('pipelineNodesHint')} />
+      <Button variant="outline" size="sm" icon={<Icon name="refresh" />} onClick={() => setReloads(count => count + 1)}>
+        {t('pipelineNodesReload')}
+      </Button>
     </div>
+    {nodes?.length === 0 && <p>{t('pipelineNodesEmpty')}</p>}
+    {nodes && <ul className="dt-node-chips" aria-label={t('pipelineNodes')}>{nodes.map(node =>
+      <li key={node.id} className="dt-node-chip">{node.name}（{node.id}）{node.ip && ' · ' + node.ip}
+        {node.runId !== undefined && ' · ' + (node.runId ? t('pipelineNodeBusy', { run: node.runId }) : t('pipelineNodeIdle'))}
+      </li>)}</ul>}
+    {error && <p className="dt-error">{t('pipelineNodesListError', { error })}</p>}
   </div>
 }

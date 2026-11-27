@@ -1,11 +1,11 @@
-import { verificationNodeTargets } from '../pipeline-nodes.ts'
+import { verificationAllowed } from '../verification-repositories.ts'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { Engine, Ticket } from '../core/index.ts'
 import { KV } from '../kv.ts'
 import type { ReviewWorkflow } from '../review-workflow.ts'
 import { listedBot, type RoleModel } from '../policy.ts'
-import { githubChannel, isHumanLogin } from '../sources/github-trigger.ts'
+import { githubChannel, githubRepository, isHumanLogin } from '../sources/github-trigger.ts'
 import { agentPull, pullContext, readPull, recordObservedPull, ticketBranch, type Pull } from '../sources/github-pull.ts'
 import { pullChecks } from '../sources/github-read.ts'
 import type { SourceContext } from '../sources/host.ts'
@@ -107,11 +107,11 @@ export class PrWorkflow {
       rounds: prior?.url === url ? prior.rounds : [],
       repairs: prior?.url === url ? prior.repairs : 0,
       challenge: randomUUID(),
-      ...(pipeline.verification && pipeline.defaultPipeline
+      ...(pipeline.verification && pipeline.defaultPipeline && verificationAllowed(pipeline.verificationRepositories, githubRepository(url))
         ? {
             pipeline: {
               id: pipeline.defaultPipeline,
-              environments: pipeline.defaultEnvironments,
+              environments: [],
               strategy: pipeline.defaultStrategy,
               state: 'new',
             },
@@ -251,6 +251,10 @@ export class PrWorkflow {
   ): Promise<boolean> {
     const check = job.pipeline
     if (!check || check.state === 'passed') return true
+    if (check.state === 'new' && !verificationAllowed(this.host.store.settings().pipeline.verificationRepositories, githubRepository(job.url))) {
+      this.save({ ...job, pipeline: undefined })
+      return false
+    }
     const port = source.pipeline
     if (!port) throw new Error('The configured worktable pipeline is unavailable.')
     if (check.state === 'new') {
@@ -258,7 +262,6 @@ export class PrWorkflow {
       this.save({ ...job, pipeline: intent })
       const run = await port.run(check.id, {
         branch: job.head,
-        ...verificationNodeTargets(check.environments),
         ...(check.strategy ? { strategy: check.strategy } : {}),
       })
       if (!this.current(job)) return false

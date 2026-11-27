@@ -26,7 +26,7 @@ description: 通过工作台流水线查找或创建定义、提交运行、查�
 
 pipeline_run 参数：pipeline、branch、presets、environments、strategy。未传 pipeline 只选面板配置的 defaultPipeline，不会自动选列表首项；验证新定义时显式传其 id，避免跑成另一条默认流水线。
 
-节点与策略优先级为：调用参数 > 面板 defaultEnvironments/defaultStrategy（非空时）> 流水线 defaults。branch/presets 未传时取流水线 defaults。省略 environments 时，面板配置的多个节点是候选池，每次验证在一个节点上运行。全部占用时，任务进入流水线队列，任一候选节点释放后开跑。显式 environments 使用节点 id，显式 `[]` 表示不选节点；presets 显式 `[]` 表示不添加预设任务。repositoryId/weightsPath 应保存在定义 defaults 中，pipeline_run 不接受这两个参数。不选节点仍可能执行宿主脚本和全局清理任务，不能据此断言没有副作用。
+验证使用节点管理当前分配给 superagent 的节点。省略 environments 时从中选一个空闲节点，全部占用时排队；显式指定的每个节点都须已获分配。无分配时等待分配后再运行。仓库须在流水线验证的来源范围内。strategy 优先采用调用参数，其次面板配置，最后使用流水线默认值。branch/presets 未传时取流水线 defaults。
 
 拿到 runId/accepted 仅表示入队。记录它，用 pipeline_wait 等待；timeout_seconds 为 1–1800，省略时取面板 waitTimeoutSeconds。不要循环轮询 pipeline_status。timeout:true 或 aborted:true 只代表本次等待结束，不代表运行失败或取消；需要继续时对同一 runId 再 wait，不要重复 pipeline_run。提交时断网、结果不明则先核对执行记录，避免重复执行。
 
@@ -57,7 +57,7 @@ logs_archive/logFile 属于工作台服务端；只有 worker 可访问该文件
 pipeline_list({})
 pipeline_save({"pipeline":{"id":"agent-smoke-demo","name":"Agent 编排冒烟","owner":"superagent","defaults":{"environmentIds":[],"presets":[]},"stages":[{"id":"smoke","name":"编排冒烟","kind":"simulate","dur":1,"skip":false,"timeout":30,"parallel":false,"sub":[],"sched":{}}]}})
 pipeline_get({"pipeline":"agent-smoke-demo"})
-pipeline_run({"pipeline":"agent-smoke-demo","environments":[],"presets":[]})
+pipeline_run({"pipeline":"agent-smoke-demo","presets":[]})
 pipeline_status({"run_id":"<runId>"})
 pipeline_log({"run_id":"<runId>","stage":"smoke","tail_lines":200})
 pipeline_wait({"run_id":"<runId>","timeout_seconds":60})

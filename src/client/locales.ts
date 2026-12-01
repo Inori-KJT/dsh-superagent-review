@@ -94,6 +94,7 @@ const TEXT = {
   hostNotRunning: ['dsh-superagent 没有响应：它可能正在重启；持续如此时，DSH 的日志写明原因，常见的是配置有误。', 'dsh-superagent is not answering: it may be restarting; if this persists, the DSH log names the cause, often a configuration error.'],
   savedRestarting: ['已保存，dsh-superagent 正在重启', 'Saved; dsh-superagent is restarting'],
   problems: ['系统问题', 'System problems'],
+  showRemainingProblems: ['查看其余问题（{count}）', 'Show remaining problems ({count})'],
   dismiss: ['不再提示', 'Dismiss'],
   saved: ['已保存', 'Saved'],
   'tab.settings': ['设置', 'Settings'],

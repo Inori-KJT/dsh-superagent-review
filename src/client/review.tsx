@@ -1,11 +1,12 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { operatingSample as sampleOf, reviewMetrics, type ReviewRow, type ReviewSample, type FindingVerdict, type Verdict } from '../review-operations.ts'
 import { usePoll } from './api.ts'
 import { useAction, usePanel } from './provider.tsx'
-import { Button } from './controls.tsx'
+import { Button, Icon, Tag } from './controls.tsx'
 import { Section } from './widgets.tsx'
 import type { DshSuperagentKey } from './locales.ts'
 
+const deliveryMetrics = new Set(['prs', 'merged', 'humanTime', 'wait'])
 const numberFields = ['minutes', 'waitMinutes', 'valid', 'dismissed', 'pending', 'rounds', 'costUsd'] as const
 const booleanFields = ['fixed', 'escalated', 'falseGreen', 'regression', 'rollback', 'incident'] as const
 const key = (field: string) => ('review.' + field) as DshSuperagentKey
@@ -144,29 +145,29 @@ function SampleForm({ row, close, refresh }: { row: ReviewRow; close: () => void
               ))}
             </select>
           </label>
-          <button type="button" onClick={() => setFindings(findings.filter((_, j) => j !== i))}>
+          <Button variant="ghost" size="sm" type="button" onClick={() => setFindings(findings.filter((_, j) => j !== i))}>
             {t(key('remove'))}
-          </button>
+          </Button>
         </fieldset>
       ))}
-      <button
+      <Button variant="outline" size="sm"
         type="button"
         disabled={findings.length >= 100}
         onClick={() => setFindings([...findings, { location: '', finding: '', verdict: 'pending' }])}
       >
         {t(key('addFinding'))}
-      </button>
+      </Button>
       <label>
         {t(key('evidence'))}
         <textarea name="evidence" maxLength={3000} defaultValue={sample.evidence} />
       </label>
       <div>
-        <button type="submit" disabled={save.busy}>
+        <Button type="submit" variant="primary" disabled={save.busy}>
           {t(key('save'))}
-        </button>{' '}
-        <button type="button" onClick={close}>
+        </Button>{' '}
+        <Button type="button" onClick={close}>
           {t('cancel')}
-        </button>
+        </Button>
       </div>
     </form>
   )
@@ -235,12 +236,12 @@ function ReplayForm({ row, close, refresh }: { row: ReviewRow; close: () => void
         <textarea required maxLength={3000} name="evidence" />
       </label>
       <div>
-        <button type="submit" disabled={save.busy}>
+        <Button type="submit" variant="primary" disabled={save.busy}>
           {t(key('saveReplay'))}
-        </button>{' '}
-        <button type="button" onClick={close}>
+        </Button>{' '}
+        <Button type="button" onClick={close}>
           {t('cancel')}
-        </button>
+        </Button>
       </div>
     </form>
   )
@@ -255,6 +256,7 @@ export function ReviewPage() {
   const retry = useAction(async (id:string,challenge:string) => { await call('POST review-operations/:id/retry-pipeline',{id,body:{challenge}}); await reload() })
   const [pilotStart, setPilotStart] = useState('')
   const [limit, setLimit] = useState(30)
+  const evidence = useRef<HTMLDivElement>(null)
   const now = Date.now()
   const dimensions: Record<string, (row: ReviewRow) => string> = {
     repo,
@@ -283,12 +285,12 @@ export function ReviewPage() {
     ['merged', String(m.merged), (r) => r.state === 'merged'],
     [
       'humanTime',
-      `${format(m.minutes.median)} / ${format(m.minutes.p95)} (n=${m.minutes.n})`,
+      `${format(m.minutes.median)} / ${format(m.minutes.p95)}`,
       (r) => r.state === 'merged' && sampleOf(r)?.minutes !== undefined,
     ],
     [
       'wait',
-      `${format(m.wait.median)} / ${format(m.wait.p95)} (n=${m.wait.n})`,
+      `${format(m.wait.median)} / ${format(m.wait.p95)}`,
       (r) => sampleOf(r)?.waitMinutes !== undefined,
     ],
     [
@@ -351,6 +353,17 @@ export function ReviewPage() {
       }
     return [...new Set(values.filter(Boolean))].sort()
   }
+  const metricButton = ([field, value]: typeof metrics[number]) => {
+    const samples = field === 'humanTime' ? m.minutes.n : field === 'wait' ? m.wait.n : undefined
+    return <button type="button" key={field} aria-pressed={detail === field} onClick={() => {
+      setDetail(detail === field ? 'all' : field)
+      setLimit(30)
+    }}>
+      <span>{t(key(field))}</span>
+      {samples === 0 ? <small className="dt-review-no-samples">{t(key('noSamples'))}</small>
+        : <strong>{value}{samples !== undefined && <small> (n={samples})</small>}</strong>}
+    </button>
+  }
   return (
     <>
       {error && (
@@ -361,9 +374,15 @@ export function ReviewPage() {
       {!data ? (
         !error && <p>{t('loading')}</p>
       ) : (
-        <>
-          <p className="dt-hint">{t(key('scope'))}</p>
-          <div className="dt-review-fields">
+        <div className="dt-review-page">
+          <div className="dt-review-heading">
+            <h2>{t(key('delivery'))}</h2>
+            <details className="dt-review-scope">
+              <summary>{t(key('scopeLabel'))}</summary>
+              <p className="dt-hint">{t(key('scope'))}</p>
+            </details>
+          </div>
+          <div className="dt-review-fields dt-review-filters">
             <label>
               {t(key('period'))}
               <select value={days} onChange={(e) => setDays(e.target.value)}>
@@ -388,24 +407,69 @@ export function ReviewPage() {
               </label>
             ))}
           </div>
-          <div className="dt-review-metrics">
-            {metrics.map(([f, value]) => (
-              <button
-                type="button"
-                key={f}
-                aria-pressed={detail === f}
-                onClick={() => {
-                  setDetail(detail === f ? 'all' : f)
-                  setLimit(30)
-                }}
-              >
-                <span>{t(key(f))}</span>
-                <strong>{value}</strong>
-              </button>
-            ))}
+          <div className="dt-review-scoreboard">
+            <div className="dt-review-metrics dt-review-delivery">
+              {metrics.filter(([field]) => deliveryMetrics.has(field)).map(metricButton)}
+            </div>
+            <details className="dt-review-quality">
+              <summary>{t(key('qualityMetrics'))}</summary>
+              <div className="dt-review-metrics">
+                {metrics.filter(([field]) => !deliveryMetrics.has(field)).map(metricButton)}
+              </div>
+            </details>
+            {detail !== 'all' && <button type="button" className="dt-review-jump" onClick={() => evidence.current?.focus()}>
+              {t(key(detail))} · {t(key('details'))} ({visible.length})<Icon name="chevron-right" size={14} />
+            </button>}
+          </div>
+          <div className="dt-review-analysis">
+            <Section title={t(key('trend'))}>
+              <div className="dt-review-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      {['week', 'prs', 'merged', 'humanTime', 'precision'].map((f) => (
+                        <th key={f}>{t(key(f))}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {weeks.map(([w, rs]) => {
+                      const s = reviewMetrics(rs, now)
+                      return (
+                        <tr key={w}>
+                          <td>{w}</td>
+                          <td>
+                            <span className="dt-review-volume"><span aria-hidden="true"><i style={{ width: `${100 * rs.length / peakWeek}%` }} /></span>{rs.length}</span>
+                          </td>
+                          <td>{s.merged}</td>
+                          <td>
+                            {format(s.minutes.median)} / {format(s.minutes.p95)} (n={s.minutes.n})
+                          </td>
+                          <td>{ratio(s.valid, s.valid + s.dismissed)}</td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </Section>
+            <Section title={t(key('distribution'))}>
+              <dl className="dt-review-rounds">
+                {roundBuckets.map((b) => {
+                  const count = rows.filter(
+                    (r) => sampleOf(r)?.rounds !== undefined && bucket(sampleOf(r)!.rounds!) === b
+                  ).length
+                  return (
+                    <div key={b}>
+                      <dt>{t(key('rounds'))} {b}</dt><dd>{count}</dd>
+                    </div>
+                  )
+                })}
+              </dl>
+            </Section>
           </div>
           <Section title={t(key('baseline'))}>
-            <label>
+            <label className="dt-review-date">
               {t(key('pilotDate'))} <input type="date" value={pilotStart} onChange={(e) => setPilotStart(e.target.value)} />
             </label>
             {pilotStart && (
@@ -439,39 +503,8 @@ export function ReviewPage() {
               </div>
             )}
           </Section>
-          <Section title={t(key('trend'))}>
-            <div className="dt-review-scroll">
-              <table>
-                <thead>
-                  <tr>
-                    {['week', 'prs', 'merged', 'humanTime', 'precision'].map((f) => (
-                      <th key={f}>{t(key(f))}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {weeks.map(([w, rs]) => {
-                    const s = reviewMetrics(rs, now)
-                    return (
-                      <tr key={w}>
-                        <td>{w}</td>
-                        <td>
-                          <meter min={0} max={peakWeek} value={rs.length} /> {rs.length}
-                        </td>
-                        <td>{s.merged}</td>
-                        <td>
-                          {format(s.minutes.median)} / {format(s.minutes.p95)} (n={s.minutes.n})
-                        </td>
-                        <td>{ratio(s.valid, s.valid + s.dismissed)}</td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </Section>
           <Section title={t(key('pairs'))}>
-            <div className="dt-review-scroll">
+            {pairs.length > 0 && <div className="dt-review-scroll">
               <table>
                 <thead>
                   <tr>
@@ -502,22 +535,8 @@ export function ReviewPage() {
                   })}
                 </tbody>
               </table>
-            </div>
+            </div>}
             {!pairs.length && <p className="dt-hint">{t(key('noPairs'))}</p>}
-          </Section>
-          <Section title={t(key('distribution'))}>
-            <div className="dt-review-fields">
-              {roundBuckets.map((b) => {
-                const count = rows.filter(
-                  (r) => sampleOf(r)?.rounds !== undefined && bucket(sampleOf(r)!.rounds!) === b
-                ).length
-                return (
-                  <div key={b}>
-                    {t(key('rounds'))} {b} · {count}
-                  </div>
-                )
-              })}
-            </div>
           </Section>
           {replayPairs.length > 0 && (
             <Section title={t(key('replayPairs'))}>
@@ -555,96 +574,105 @@ export function ReviewPage() {
               </div>
             </Section>
           )}
-          <Section title={t(key('details'))} count={visible.length}>
-            {detail !== 'all' && <button onClick={() => setDetail('all')}>{t(key(detail))} ×</button>}
-            {!visible.length && <p className="dt-hint">{t(key('empty'))}</p>}
-            {visible.slice(0, limit).map((r) => (
-              <details key={r.url}>
-                <summary>
-                  {r.title || r.url} · {t(key(r.state))}
-                </summary>
-                <p>
-                  <a href={r.url} target="_blank" rel="noreferrer">
-                    {r.url}
-                  </a>{' '}
-                  · {dateOf(r).slice(0, 10)} · {r.head || t(key('unknownSha'))}
-                </p>
-                {r.ticketId && (
-                  <button onClick={() => navigate({ page: 'execution', id: r.ticketId! })}>{t('term.ticket')}</button>
-                )}
-                <ul>
-                  {r.runs.map((run) => (
-                    <li key={JSON.stringify([run.sha, run.runId ?? run.state])}>
-                      {run.sha || '—'} · {t(key(run.state))}{' '}
-                      {run.link && /^https?:\/\//i.test(run.link) ? (
-                        <a href={run.link} target="_blank" rel="noreferrer">
-                          {run.runId}
-                        </a>
-                      ) : (
-                        run.runId
-                      )}
-                    </li>
-                  ))}
-                </ul>
-                {!!r.replays?.length && (
-                  <ul>
-                    {r.replays.map((c) => (
-                      <li key={JSON.stringify([c.head, c.authorModel, c.reviewerModel])}>
-                        {t(key('recall'))} · {c.head} · {c.authorModel} → {c.reviewerModel} · {c.detected}/{c.expected} ·{' '}
-                        {c.evidence}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {r.workflow && <section>
-                  <strong>{t('reviewWorkflow')} · {t(r.workflow.phase === 'manual' ? 'reviewNeedsManual' : r.workflow.phase === 'approval' && !r.workflow.required ? 'reviewNeedsCi' : key(r.workflow.phase))}</strong>
-                  <p>{r.workflow.model.provider} / {r.workflow.model.model} · {r.workflow.approvals.length}/{r.workflow.required} {t(key('signoffs'))}</p>
-                  {r.workflow.lastError && <p className="dt-error">{r.workflow.lastError}</p>}
-                  {r.workflow.pipeline && <p>{r.workflow.pipeline.id} · {r.workflow.pipeline.state} · {r.workflow.pipeline.runId}</p>}
-                  {r.workflow.pipeline && ['failed','submitting'].includes(r.workflow.pipeline.state) && <Button disabled={retry.busy}
-                    onClick={()=>void retry.run(r.workflow!.ticketId,r.workflow!.challenge)}>{t('reviewRetryPipeline')}</Button>}
-                  <pre style={{whiteSpace:'pre-wrap'}}>{r.workflow.reason}</pre>
-                  {r.workflow.rounds.map((round,i)=><details key={i}><summary>{round.head} · {round.at} · {round.findings.length} {t(key('blocking'))}</summary>
-                    <p>{round.checks.join(' · ')}</p>{round.findings.map((f,j)=><p key={j}>{f.file}:{f.line} · {f.problem} · {f.consequence}</p>)}</details>)}
-                  {r.workflow.approvals.map(a=><p key={a.login}>{a.login} · {a.evidence}</p>)}
-                </section>}
-                {r.assessment && (
-                  <>
+          <div className="dt-review-evidence" ref={evidence} tabIndex={-1} role="region" aria-label={t(key('details'))}>
+            <Section title={t(key('details'))} count={visible.length}>
+              {detail !== 'all' && <Button variant="outline" size="sm" className="dt-review-clear" onClick={() => setDetail('all')}>
+                {t(key(detail))}<Icon name="close" size={12} />
+              </Button>}
+              {!visible.length && <p className="dt-hint">{t(key('empty'))}</p>}
+              {visible.slice(0, limit).map((r) => (
+                <details key={r.url} className="dt-review-record">
+                  <summary>
+                    <Icon name="chevron-right" size={14} />
+                    <span className="dt-review-pr-title">{r.title || r.url}</span>
+                    <time dateTime={dateOf(r)}>{dateOf(r).slice(0, 10)}</time>
+                    <Tag tone={r.state === 'merged' ? 'success' : r.state === 'open' ? 'info' : 'neutral'}>{t(key(r.state))}</Tag>
+                  </summary>
+                  <div className="dt-review-record-body">
                     <p>
-                      {r.assessment.head !== r.head && t(key('stale'))} {r.assessment.head}
+                      <a href={r.url} target="_blank" rel="noreferrer">
+                        {r.url}
+                      </a>{' '}
+                      · {r.head || t(key('unknownSha'))}
                     </p>
-                    <dl className="dt-review-fields">
-                      {Object.entries(r.assessment.sample)
-                        .filter(([f]) => f !== 'findings')
-                        .map(([f, v]) => (
-                          <div key={f}>
-                            <dt>{t(key(f))}</dt>
-                            <dd>{typeof v === 'boolean' ? t(key(v ? 'yes' : 'no')) : String(v)}</dd>
-                          </div>
+                    {r.ticketId && (
+                      <Button variant="outline" size="sm" onClick={() => navigate({ page: 'execution', id: r.ticketId! })}>{t('term.ticket')}</Button>
+                    )}
+                    <ul>
+                      {r.runs.map((run) => (
+                        <li key={JSON.stringify([run.sha, run.runId ?? run.state])}>
+                          {run.sha || '—'} · {t(key(run.state))}{' '}
+                          {run.link && /^https?:\/\//i.test(run.link) ? (
+                            <a href={run.link} target="_blank" rel="noreferrer">
+                              {run.runId}
+                            </a>
+                          ) : (
+                            run.runId
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                    {!!r.replays?.length && (
+                      <ul>
+                        {r.replays.map((c) => (
+                          <li key={JSON.stringify([c.head, c.authorModel, c.reviewerModel])}>
+                            {t(key('recall'))} · {c.head} · {c.authorModel} → {c.reviewerModel} · {c.detected}/{c.expected} ·{' '}
+                            {c.evidence}
+                          </li>
                         ))}
-                    </dl>
-                    {r.assessment.sample.findings?.map((f, i) => (
-                      <p key={i}>
-                        {f.location} · {f.finding} · {t(key(f.verdict))}
-                      </p>
-                    ))}
-                  </>
-                )}
-                {edit === r.url ? (
-                  <SampleForm row={r} refresh={reload} close={() => setEdit('')} />
-                ) : (
-                  <Button onClick={() => setEdit(r.url)}>{t(key('sample'))}</Button>
-                )}
-                {edit === r.url + '#replay' ? (
-                  <ReplayForm row={r} refresh={reload} close={() => setEdit('')} />
-                ) : (
-                  <Button onClick={() => setEdit(r.url + '#replay')}>{t(key('saveReplay'))}</Button>
-                )}
-              </details>
-            ))}
-            {visible.length > limit && <Button onClick={() => setLimit(limit + 30)}>{t('loadMore')}</Button>}
-          </Section>
-        </>
+                      </ul>
+                    )}
+                    {r.workflow && <section>
+                      <strong>{t('reviewWorkflow')} · {t(r.workflow.phase === 'manual' ? 'reviewNeedsManual' : r.workflow.phase === 'approval' && !r.workflow.required ? 'reviewNeedsCi' : key(r.workflow.phase))}</strong>
+                      <p>{r.workflow.model.provider} / {r.workflow.model.model} · {r.workflow.approvals.length}/{r.workflow.required} {t(key('signoffs'))}</p>
+                      {r.workflow.lastError && <p className="dt-error">{r.workflow.lastError}</p>}
+                      {r.workflow.pipeline && <p>{r.workflow.pipeline.id} · {r.workflow.pipeline.state} · {r.workflow.pipeline.runId}</p>}
+                      {r.workflow.pipeline && ['failed','submitting'].includes(r.workflow.pipeline.state) && <Button disabled={retry.busy}
+                        onClick={()=>void retry.run(r.workflow!.ticketId,r.workflow!.challenge)}>{t('reviewRetryPipeline')}</Button>}
+                      <pre style={{whiteSpace:'pre-wrap'}}>{r.workflow.reason}</pre>
+                      {r.workflow.rounds.map((round,i)=><details key={i}><summary>{round.head} · {round.at} · {round.findings.length} {t(key('blocking'))}</summary>
+                        <p>{round.checks.join(' · ')}</p>{round.findings.map((f,j)=><p key={j}>{f.file}:{f.line} · {f.problem} · {f.consequence}</p>)}</details>)}
+                      {r.workflow.approvals.map(a=><p key={a.login}>{a.login} · {a.evidence}</p>)}
+                    </section>}
+                    {r.assessment && (
+                      <>
+                        <p>
+                          {r.assessment.head !== r.head && t(key('stale'))} {r.assessment.head}
+                        </p>
+                        <dl className="dt-review-fields">
+                          {Object.entries(r.assessment.sample)
+                            .filter(([f]) => f !== 'findings')
+                            .map(([f, v]) => (
+                              <div key={f}>
+                                <dt>{t(key(f))}</dt>
+                                <dd>{typeof v === 'boolean' ? t(key(v ? 'yes' : 'no')) : String(v)}</dd>
+                              </div>
+                            ))}
+                        </dl>
+                        {r.assessment.sample.findings?.map((f, i) => (
+                          <p key={i}>
+                            {f.location} · {f.finding} · {t(key(f.verdict))}
+                          </p>
+                        ))}
+                      </>
+                    )}
+                    {edit === r.url ? (
+                      <SampleForm row={r} refresh={reload} close={() => setEdit('')} />
+                    ) : (
+                      <Button onClick={() => setEdit(r.url)}>{t(key('sample'))}</Button>
+                    )}
+                    {edit === r.url + '#replay' ? (
+                      <ReplayForm row={r} refresh={reload} close={() => setEdit('')} />
+                    ) : (
+                      <Button onClick={() => setEdit(r.url + '#replay')}>{t(key('saveReplay'))}</Button>
+                    )}
+                  </div>
+                </details>
+              ))}
+              {visible.length > limit && <Button onClick={() => setLimit(limit + 30)}>{t('loadMore')}</Button>}
+            </Section>
+          </div>
+        </div>
       )}
     </>
   )

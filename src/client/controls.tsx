@@ -9,6 +9,7 @@ import { createPortal } from 'react-dom'
 const cx = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(' ')
 
 const ICON_PATHS = {
+  hammer: 'M6 3.5h9l3.5 1.75v2.5L15 9.5H6a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1zM10 9.5v10.25a1.75 1.75 0 0 0 3.5 0V9.5M10 15.5h3.5',
   'chevron-left': 'M15 5l-7 7 7 7',
   'chevron-right': 'M9 5l7 7-7 7',
   'chevron-down': 'M5 9l7 7 7-7',

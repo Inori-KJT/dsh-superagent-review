@@ -35,7 +35,7 @@ window.__ModuleLoader__={load:({factory})=>{
  const mod=factory(name=>({'react':React,'react-dom':ReactDOM,'react/jsx-runtime':jsxModule.exports})[name]);
  let dictionary={},main;
  const t=(key,values)=>{const s=dictionary[key]||key;return s.replace(/\\{(\\w+)\\}/g,(m,k)=>values&&k in values?String(values[k]):m)};
- const ctx={effect:fn=>fn(),get:()=>undefined,
+ const ctx={effect:fn=>fn(),get:()=>undefined,uiConversation:{events:{register:()=>()=>{}}},
   locale:{register:(ns,value)=>{dictionary=value.zh},bind:()=>t},
   slots:{inject:(name,fn)=>fn(),register:(options,component)=>{if(options.name==='main')main=component}},
   sessions:{list:{getSnapshot:()=>({phase:'ready',byId:new Proxy({}, {get:()=>({})})})},refresh:async()=>{}},uiWorkspace:{openSession:id=>{window.openedSession=id}}};

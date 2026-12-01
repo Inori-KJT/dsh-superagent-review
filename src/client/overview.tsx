@@ -1,5 +1,5 @@
 /** Overview page: pending Tickets requiring human action, active system problems, 24-hour flow counts, and Executor load. */
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { usePoll, type Problem } from './api.ts'
 import { Button, Icon } from './controls.tsx'
 import { useAction, usePanel, usePanelData } from './provider.tsx'
@@ -9,6 +9,8 @@ import { healthText, localized, reasonLabel, valueLabel, readableMarkers } from 
 import { UpdateSection } from './update.tsx'
 import { CheckSetupButton, ConfirmButton, Hint, LoadState, Section, SetupMessage } from './widgets.tsx'
 
+const INITIAL_PROBLEMS = 3
+
 function ProblemLine({ problem, onChanged }: { problem: Problem; onChanged: () => Promise<void> }) {
   const { t, call, navigate } = usePanel()
   const post = useAction((request: () => Promise<unknown>) => request(), { reload: onChanged })
@@ -17,8 +19,9 @@ function ProblemLine({ problem, onChanged }: { problem: Problem; onChanged: () =
     <div className="dt-row-main">
       <div className="dt-att-what">{route ? <button type="button" className="dt-open dt-open-wrap"
         onClick={() => navigate(route)}>{title}</button> : title}</div>
-      {detail}{hint && <Hint>{hint}</Hint>}{actions && <div className="dt-row-meta dt-row-buttons">{actions}</div>}
+      {detail}{hint && <Hint>{hint}</Hint>}
     </div>
+    {actions && <div className="dt-row-meta dt-row-buttons">{actions}</div>}
   </li>
   const go = (label: string, route: Route) => <Button variant="outline" size="sm" icon={<Icon name="settings"
     size={14} />} onClick={() => navigate(route)}>{label}</Button>
@@ -63,43 +66,51 @@ export function OverviewPage() {
   const { t, call, navigate } = usePanel()
   const { setup } = usePanelData()
   const { data, error, reload } = usePoll(() => call('GET overview'), [])
+  const [showAllProblems, setShowAllProblems] = useState(false)
   if (!data) return <LoadState error={error} loading />
-  const stat = (label: string, value: ReactNode, route?: Route) => <span className="dt-stat">
+  const visibleProblems = showAllProblems ? data.problems : data.problems.slice(0, INITIAL_PROBLEMS)
+  const stat = (label: string, value: number | string, route?: Route) => <span className="dt-stat">
     <span className="dt-stat-label">{label}</span>
-    {route ? <button type="button" className="dt-textlink dt-stat-value" onClick={() => navigate(route)}>{value}</button> : <span
+    {route ? <button type="button" className="dt-textlink dt-stat-value" aria-label={`${label} ${value}`} onClick={() => navigate(route)}>{value}</button> : <span
       className="dt-stat-value">{value}</span>}
   </span>
   const more = (route: Route) => <button type="button" className="dt-textlink dt-more-link"
     onClick={() => navigate(route)}>{t('details')}</button>
   return <>
     {error && <LoadState error={error} loading={false} />}
-    <Section title={t('pendingTickets')} count={data.person.length}>
+    <Section icon="inbox" title={t('pendingTickets')} count={data.person.length}>
       {data.person.length ? <ul className="dt-list dt-cards">{data.person.map(ticket => <TicketLine key={ticket.id} ticket={ticket} question
         onChanged={reload} />)}</ul>
-        : <Hint>{t('needsYouNone')}</Hint>}
+        : <p className="dt-inbox-empty"><Icon name="decision" />{t('needsYouNone')}</p>}
     </Section>
-    {data.problems.length > 0 && <Section title={t('problems')} count={data.problems.length}>
-      <ul className="dt-list dt-cards">{data.problems.map((problem, index) => <ProblemLine key={index} problem={problem}
+    {data.problems.length > 0 && <Section icon="alert" title={t('problems')} count={data.problems.length}>
+      <ul id="dt-overview-problems" className="dt-list dt-cards">{visibleProblems.map((problem, index) => <ProblemLine key={index} problem={problem}
         onChanged={reload} />)}</ul>
+      {data.problems.length > INITIAL_PROBLEMS && <button type="button" className="dt-textlink dt-more" aria-controls="dt-overview-problems"
+        aria-expanded={showAllProblems} onClick={() => setShowAllProblems(!showAllProblems)}>
+        {showAllProblems ? t('collapse') : t('showRemainingProblems', { count: data.problems.length - INITIAL_PROBLEMS })}
+      </button>}
     </Section>}
-    <Section title={t('lastDay')} action={more({ page: 'trigger', query: { filter: 'recent' } })}>
-      {/* Received and evaluated counts operate on Triggers rather than Threads or Decisions, so they do not link to filtered views. */}
-      <div className="dt-stats">
-        {stat(t('flowReceivedLabel'), data.flow.received)}
-        {stat(t('flowFilteredLabel'), data.flow.filtered, data.flow.filtered ? { page: 'source' } : undefined)}
-        {stat(t('flowJudgedLabel'), data.flow.judged)}
-        {stat(t('flowAcceptedLabel'), data.flow.accepted, { page: 'eval', query: { window: '24h' } })}
-        {data.flow.dropped > 0 && stat(t('flowDroppedLabel'), data.flow.dropped, { page: 'source' })}
-      </div>
-    </Section>
-    <Section title={t('term.executor')} action={more({ page: 'execution' })}>
-      {/* Pauses surface in `problems` above, so Executor counts render the same in both states; while setup waits, nothing runs. */}
-      {setup?.problem ? <Hint>{t('executorWaitingSetup')}</Hint> : <div className="dt-stats">
-        {stat(t('executingLabel'), `${data.executor.running} / ${data.executor.maxWorkers}`)}
-        {stat(t('queuedLabel'), data.executor.queued)}
-        {stat(t('idleLabel'), data.executor.idle)}
-      </div>}
-    </Section>
+    <div className="dt-overview-metrics">
+      <Section title={t('lastDay')} action={more({ page: 'trigger', query: { filter: 'recent' } })}>
+        {/* Received and evaluated counts operate on Triggers rather than Threads or Decisions, so they do not link to filtered views. */}
+        <div className="dt-stats">
+          {stat(t('flowReceivedLabel'), data.flow.received)}
+          {stat(t('flowFilteredLabel'), data.flow.filtered, data.flow.filtered ? { page: 'source' } : undefined)}
+          {stat(t('flowJudgedLabel'), data.flow.judged)}
+          {stat(t('flowAcceptedLabel'), data.flow.accepted, { page: 'eval', query: { window: '24h' } })}
+          {data.flow.dropped > 0 && stat(t('flowDroppedLabel'), data.flow.dropped, { page: 'source' })}
+        </div>
+      </Section>
+      <Section title={t('term.executor')} action={more({ page: 'execution' })}>
+        {/* Pauses surface in `problems` above, so Executor counts render the same in both states; while setup waits, nothing runs. */}
+        {setup?.problem ? <Hint>{t('executorWaitingSetup')}</Hint> : <div className="dt-stats">
+          {stat(t('executingLabel'), `${data.executor.running} / ${data.executor.maxWorkers}`)}
+          {stat(t('queuedLabel'), data.executor.queued)}
+          {stat(t('idleLabel'), data.executor.idle)}
+        </div>}
+      </Section>
+    </div>
     <UpdateSection />
   </>
 }

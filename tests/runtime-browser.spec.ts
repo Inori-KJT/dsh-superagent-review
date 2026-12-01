@@ -13,7 +13,7 @@ browserIt('shows acceptance, idle, resumed and stopped runtime through the built
   const { chromium } = require(process.env.PLAYWRIGHT_MODULE_PATH || 'playwright') as { chromium: { launch: (options: object) => Promise<any> } }
   const h = await startRuntime()
   const browser = await chromium.launch({ headless: true })
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  const page = await browser.newPage({ viewport: { width: 2560, height: 800 } })
   const errors: string[] = []
   page.on('pageerror', (error: Error) => errors.push(error.message))
   const files: Record<string, string> = {
@@ -60,6 +60,15 @@ window.__ModuleLoader__={load:({factory})=>{
     }
     activity('running')
     await page.goto(`http://127.0.0.1:${port}`)
+    const widths = await page.locator('.dt-page').evaluate((panel: HTMLElement) => {
+      const style = getComputedStyle(panel)
+      return {
+        available: panel.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+        column: panel.querySelector('.dt-column')!.getBoundingClientRect().width,
+      }
+    })
+    expect(widths.available).toBeGreaterThan(1600)
+    expect(widths.column).toBeCloseTo(widths.available, 0)
     await page.locator('#dt-tab-execution').click()
     const runtime = page.locator('.dt-ticket .dt-agent-runtime').first()
     await runtime.waitFor()

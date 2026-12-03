@@ -9,6 +9,7 @@ import type { ReviewFindingsRow } from '../app/views/review-findings.ts'
 import { REVIEW_WINDOWS, reviewFindingMetrics } from '../review/metrics.ts'
 import type { FindingVerdict, StoredReviewFinding, VerdictChange } from '../review/records.ts'
 import { OUTCOME_METRICS, latestOutcome, type OutcomeMetric } from '../review/outcomes.ts'
+import { roundDiffs } from '../review/thread.ts'
 import { usePoll } from './api.ts'
 import { Button, Icon, Pill, SegmentedControl, Tag, type TagTone } from './controls.tsx'
 import { usePanel, usePanelData } from './provider.tsx'
@@ -365,7 +366,7 @@ function MetricsBlock({ rows }: { rows: ReviewFindingsRow[] }) {
   )
 }
 
-export function ReviewFindings() {
+export function ReviewFindings({ focus }: { focus?: 'overdue' } = {}) {
   const { call, t, notify } = usePanel()
   const { state } = usePanelData()
   const pending = state?.reviewPending
@@ -375,7 +376,7 @@ export function ReviewFindings() {
   const [outcome, setOutcome] = useState<'all' | ReviewFindingsRow['verdict']>('all')
   const [severities, setSeverities] = useState<Severity[]>([])
   const [verdicts, setVerdicts] = useState<FindingVerdict[]>([])
-  const [onlyPending, setOnlyPending] = useState(false)
+  const [onlyPending, setOnlyPending] = useState(focus === 'overdue')
 
   const judge = useCallback(async (row: ReviewFindingsRow, finding: StoredReviewFinding, verdict: FindingVerdict, note?: string) => {
     setSaving(finding.fingerprint)
@@ -498,6 +499,17 @@ export function ReviewFindings() {
                 <li className="dt-rf-node" key={`${row.head}`} data-last={index === list.length - 1 || undefined}>
                   <span className="dt-rf-dot" aria-hidden />
                   <div className="dt-rf-node-body">
+                    {(() => {
+                      if (index === 0) return null
+                      const diff = roundDiffs(list)[index]!
+                      if (diff.added.length === 0 && diff.gone.length === 0) return null
+                      return (
+                        <p className="dt-rf-diff">
+                          {diff.added.length > 0 ? <Tag tone="warning" title={diff.added.map(item => item.title).join(" ; ")}>+{diff.added.length} {t('reviewFindings.diffAdded')}</Tag> : null}
+                          {diff.gone.length > 0 ? <Tag tone="success" title={diff.gone.map(item => item.title).join(" ; ")}>−{diff.gone.length} {t('reviewFindings.diffGone')}</Tag> : null}
+                        </p>
+                      )
+                    })()}
                     <ReviewHead row={row} onCollected={reload} />
                     <FindingList row={row} busyKey={saving} judge={judge} filtered={filtered} />
                   </div>

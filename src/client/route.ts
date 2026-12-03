@@ -8,7 +8,8 @@ export const TABS = ['overview', 'review', 'source', 'trigger', 'eval', 'executi
 export type Tab = typeof TABS[number]
 export const SETTINGS_GROUPS = ['source', 'eval', 'execution', 'prompts', 'deployment'] as const
 export type SettingsGroup = typeof SETTINGS_GROUPS[number]
-export type Route = { page: 'overview' | 'review' | 'source'; id?: undefined; query?: undefined }
+export type Route = { page: 'overview' | 'source'; id?: undefined; query?: undefined }
+  | { page: 'review'; id?: undefined; query?: { focus?: 'overdue' } }
   | { page: 'trigger'; id?: undefined; query?: { filter?: ThreadFilter } }
   | { page: 'trigger'; id: string; query?: { trigger?: string } }
   | { page: 'eval'; id?: undefined; query?: { filter?: DecisionFilter; window?: '24h' } }
@@ -34,7 +35,8 @@ export function parseRoute(value: unknown): Route | undefined {
   const text = (name: string) => typeof query?.[name] === 'string' ? query[name] as string : undefined
   const record = typeof id === 'string' && id ? id : undefined
   switch (page) {
-    case 'overview': case 'review': case 'source': return { page }
+    case 'overview': case 'source': return { page }
+    case 'review': return { page, query: compact({ focus: query?.focus === 'overdue' ? 'overdue' as const : undefined }) }
     case 'trigger': return record ? { page, id: record, query: compact({ trigger: text('trigger') }) }
       : { page, query: compact({ filter: pick(THREAD_FILTERS, query?.filter) }) }
     case 'eval': return { page, query: compact({ filter: pick(DECISION_FILTERS, query?.filter),

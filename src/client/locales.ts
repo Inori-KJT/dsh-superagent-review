@@ -208,6 +208,8 @@ const TEXT = {
   'reviewFindings.bySeverity': ['按严重度分布', 'By severity'],
   'reviewFindings.windowsNote': ['口径：待判提醒按 {hours} 小时；事故 {incident} 天、回归 {regression} 天、回滚 {rollback} 天；样本少于 {minimum} 条处置不报结论。成本样本少于 {cost} 次不报结论。', 'Thresholds: {hours} h for the pending reminder; {incident} days for incidents, {regression} for regressions, {rollback} for rollbacks; fewer than {minimum} dispositions reports no conclusion, and fewer than {cost} cost samples likewise.'],
   'reviewFindings.uncollected': ['尚未采集的结果指标', 'Outcome metrics not collected yet'],
+  'reviewFindings.diffAdded': ['条新增', 'new'],
+  'reviewFindings.diffGone': ['条已消失', 'gone'],
   'reviewFindings.window': ['窗口', 'Window'],
   'reviewFindings.minimum': ['最小样本', 'Minimum sample'],
   'reviewFindings.windowDays': ['{days} 天', '{days} days'],

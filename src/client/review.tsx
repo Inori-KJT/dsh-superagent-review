@@ -247,7 +247,7 @@ function ReplayForm({ row, close, refresh }: { row: ReviewRow; close: () => void
     </form>
   )
 }
-export function ReviewPage() {
+export function ReviewPage({ focus }: { focus?: 'overdue' } = {}) {
   const { call, t, navigate } = usePanel()
   const { data, error, reload } = usePoll(() => call('GET review-operations'), [], 60000)
   const [days, setDays] = useState('30'),
@@ -372,7 +372,7 @@ export function ReviewPage() {
           {error.message}
         </p>
       )}
-      <ReviewFindings />
+      <ReviewFindings focus={focus} />
       {!data ? (
         !error && <p>{t('loading')}</p>
       ) : (

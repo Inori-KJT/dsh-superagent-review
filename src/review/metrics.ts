@@ -37,6 +37,8 @@ export interface ReviewFindingMetrics {
   findings: number
   /** 已判：有判定且不是待判，含暂缓。 */
   judged: number
+  /** 已判且不是暂缓的条数：采纳率的分母。 */
+  dispositions: number
   pending: number
   deferred: number
   confirmed: number
@@ -138,6 +140,7 @@ export function reviewFindingMetrics(rows: ReadonlyArray<{ findings: readonly St
     reviews: rows.length,
     findings: findings.length,
     judged,
+    dispositions,
     pending: count.pending,
     deferred: count.deferred,
     confirmed: count.confirmed,

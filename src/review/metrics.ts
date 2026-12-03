@@ -51,7 +51,22 @@ export interface ReviewFindingMetrics {
   findingsPerReview: number | null
   /** 追问采集结果；一次都没采集过时 `collectedReviews` 为 0。 */
   followups: FollowupMetrics
+  /** 成本：只记会话数与耗时；token 宿主不给就为 null。 */
+  cost: CostMetrics
   uncollected: Uncollected[]
+}
+
+/** 成本聚合：只在记过账的评审上算，没记账的不进分母。 */
+export interface CostMetrics {
+  collectedReviews: number
+  /** 会话数合计，用于算平均。 */
+  sessions: number
+  meanSessions: number | null
+  /** 耗时的中位数，毫秒。 */
+  medianDurationMs: number | null
+  /** 有 token 记录的评审数；为 0 时面板显示未采集。 */
+  tokensCollected: number
+  meanTokens: number | null
 }
 
 /** 追问的聚合：只在采集过的评审上算比例，没采集的不进分母。 */
@@ -89,6 +104,7 @@ export function reviewFindingMetrics(rows: ReadonlyArray<{ findings: readonly St
   const judged = count.confirmed + count.incorrect + count.intentional + count.preexisting + count.deferred
   const dispositions = count.confirmed + count.incorrect + count.intentional + count.preexisting
   const followups = followupMetrics(rows)
+  const cost = costMetrics(rows)
   const uncollected: Uncollected[] = [
     { key: 'recurrence', windowDays: REVIEW_WINDOWS.regressionDays, minimum: REVIEW_WINDOWS.minDispositions },
     { key: 'regression', windowDays: REVIEW_WINDOWS.regressionDays, minimum: REVIEW_WINDOWS.minDispositions },
@@ -117,6 +133,7 @@ export function reviewFindingMetrics(rows: ReadonlyArray<{ findings: readonly St
     bySeverity,
     findingsPerReview: rows.length ? findings.length / rows.length : null,
     followups,
+    cost,
     uncollected,
   }
 }
@@ -142,3 +159,22 @@ function followupMetrics(rows: ReadonlyArray<{ followups?: ReviewFollowups }>): 
 /** 是否已判：有判定且不是待判。暂缓算已判。 */
 export const isJudged = (finding: StoredReviewFinding): boolean =>
   finding.verdict !== undefined && finding.verdict !== 'pending'
+
+/** 只在记过账的评审上算成本；token 缺失不补零。 */
+function costMetrics(rows: ReadonlyArray<{ usage?: ReviewUsage }>): CostMetrics {
+  const collected = rows.filter(row => row.usage !== undefined)
+  const durations = collected.map(row => row.usage!.durationMs).sort((a, b) => a - b)
+  const tokens = collected.map(row => row.usage!.tokens).filter((value): value is number => typeof value === 'number')
+  const median = durations.length
+    ? (durations[Math.floor((durations.length - 1) / 2)]! + durations[Math.floor(durations.length / 2)]!) / 2
+    : null
+  const sessions = collected.reduce((total, row) => total + row.usage!.sessions, 0)
+  return {
+    collectedReviews: collected.length,
+    sessions,
+    meanSessions: collected.length ? sessions / collected.length : null,
+    medianDurationMs: median,
+    tokensCollected: tokens.length,
+    meanTokens: tokens.length ? tokens.reduce((a, b) => a + b, 0) / tokens.length : null,
+  }
+}

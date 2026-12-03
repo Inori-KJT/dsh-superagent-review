@@ -239,6 +239,7 @@ function ReviewHead({ row, onCollected }: { row: ReviewFindingsRow; onCollected:
         <Tag tone={row.mode === 'incremental' ? 'info' : 'neutral'}>{t(row.mode === 'incremental' ? 'reviewFindings.incremental' : 'reviewFindings.full')}</Tag>
         {row.round === undefined ? null : <Tag tone="outline">{t('reviewFindings.round', { round: String(row.round) })}</Tag>}
         <span className="dt-rf-head-sha" title={row.head}>{t('reviewFindings.head', { sha: row.head.slice(0, 8) })}</span>
+        {row.usage ? <Tag tone="neutral">{t('reviewFindings.durationTag', { minutes: (row.usage.durationMs / 60_000).toFixed(1) })}</Tag> : null}
         {row.ticketId ? <Button variant="ghost" size="sm" onClick={() => navigate({ page: 'execution', id: row.ticketId! })}>{t('term.ticket')}</Button> : null}
         {row.ticketId ? (closing ? (
           <span className="dt-rf-confirm">
@@ -277,7 +278,7 @@ function ReviewHead({ row, onCollected }: { row: ReviewFindingsRow; onCollected:
 function MetricsBlock({ rows }: { rows: ReviewFindingsRow[] }) {
   const { t } = usePanel()
   const m = useMemo(() => reviewFindingMetrics(rows), [rows])
-  const metrics = m
+  const values = m
   const percent = (value: number | null) => value === null ? t('reviewFindings.noData') : `${Math.round(value * 100)}%`
   const dispositions = m.confirmed + m.incorrect + m.intentional + m.preexisting
   return (
@@ -302,15 +303,25 @@ function MetricsBlock({ rows }: { rows: ReviewFindingsRow[] }) {
           <small>{t('reviewFindings.perReviewHint', { reviews: String(m.reviews) })}</small>
         </div>
         <div>
-          <b>{metrics.followups.rate === null ? t('reviewFindings.noData') : `${Math.round(metrics.followups.rate * 100)}%`}</b>
+          <b>{values.followups.rate === null ? t('reviewFindings.noData') : `${Math.round(values.followups.rate * 100)}%`}</b>
           <span>{t('reviewFindings.followupRate')}</span>
           <small>{t('reviewFindings.followupHint', {
-            reviews: String(metrics.followups.collectedReviews), total: String(metrics.followups.total),
-            challenge: String(metrics.followups.challenge),
+            reviews: String(values.followups.collectedReviews), total: String(values.followups.total),
+            challenge: String(values.followups.challenge),
           })}</small>
         </div>
         <div>
-          <b>{SEVERITIES.map(severity => `${t(`reviewFindings.${severity}` as 'reviewFindings.blocker')} ${m.bySeverity[severity]}`).join(' · ')}</b>
+          <b>{values.cost.collectedReviews === 0 ? t('reviewFindings.noData')
+            : `${((values.cost.medianDurationMs ?? 0) / 60_000).toFixed(1)}`}</b>
+          <span>{t('reviewFindings.costMedian')}</span>
+          <small>{t('reviewFindings.costHint', {
+            reviews: String(values.cost.collectedReviews),
+            sessions: values.cost.meanSessions === null ? '—' : values.cost.meanSessions.toFixed(1),
+            tokens: values.cost.tokensCollected ? String(Math.round(values.cost.meanTokens ?? 0)) : t('reviewFindings.notCollected'),
+          })}</small>
+        </div>
+        <div>
+          <b>{SEVERITIES.map(severity => `${t(`reviewFindings.${severity}` as 'reviewFindings.blocker')} ${values.bySeverity[severity]}`).join(' · ')}</b>
           <span>{t('reviewFindings.bySeverity')}</span>
         </div>
       </div>

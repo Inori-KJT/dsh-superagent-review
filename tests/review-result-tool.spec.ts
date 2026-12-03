@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { Store } from '../src/app/store.ts'
-import { readReviewFindings, saveReviewFindings } from '../src/app/views/review-findings.ts'
+import { readReviewFindings, saveReviewFindings, listReviewFindings, saveReviewVerdict } from '../src/app/views/review-findings.ts'
 import { reviewResultSchema } from '../src/app/tools/executor.ts'
 import { parseReviewComment } from '../src/review/findings.ts'
 
@@ -96,4 +96,35 @@ it('读取时按仓库、请求号与提交号收窄', () => {
 it('工具形状接受最小提交，拒绝了非法的结论取值', () => {
   expect(reviewResultSchema.safeParse({ review: { head, base, verdict: 'needs_fix' }, findings: [{ file: 'a.ts', title: '一个题' }] }).success).toBe(true)
   expect(reviewResultSchema.safeParse({ review: { head, base, verdict: '合并' } }).success).toBe(false)
+})
+
+it('面板给一条发现下判决后，计数与修订号都跟着变', () => {
+  const saved = saveReviewFindings(store, { repo, pr: 53, payload: payload([finding]) })
+  const [before] = listReviewFindings(store, repo)
+  expect(before?.counts.pending).toBe(1)
+  const fingerprint = before!.findings[0]!.fingerprint
+  const result = saveReviewVerdict(store, { repo, pr: 53, head, fingerprint, verdict: 'confirmed', by: 'panel', revision: saved.revision })
+  expect(result.revision).toBe(saved.revision + 1)
+  const [after] = listReviewFindings(store, repo)
+  expect(after?.counts.confirmed).toBe(1)
+  expect(after?.counts.pending).toBe(0)
+  expect(after?.findings[0]).toMatchObject({ verdict: 'confirmed', verdictBy: 'panel' })
+})
+
+it('版本对不上时拒绝写入，提示刷新', () => {
+  saveReviewFindings(store, { repo, pr: 53, payload: payload([finding]) })
+  const [row] = listReviewFindings(store, repo)
+  expect(() => saveReviewVerdict(store, { repo, pr: 53, head, fingerprint: row!.findings[0]!.fingerprint,
+    verdict: 'incorrect', by: 'panel', revision: 99 })).toThrow(/刷新/)
+})
+
+it('指纹不在记录里时拒绝写入', () => {
+  const saved = saveReviewFindings(store, { repo, pr: 53, payload: payload([finding]) })
+  expect(() => saveReviewVerdict(store, { repo, pr: 53, head, fingerprint: 'deadbeefdeadbeef',
+    verdict: 'incorrect', by: 'panel', revision: saved.revision })).toThrow(/不在当前记录/)
+})
+
+it('没有记录时拒绝写入', () => {
+  expect(() => saveReviewVerdict(store, { repo, pr: 9, head, fingerprint: 'x', verdict: 'confirmed', by: 'panel', revision: 1 }))
+    .toThrow(/没有这次评审的记录/)
 })

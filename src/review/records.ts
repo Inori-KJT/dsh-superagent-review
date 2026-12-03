@@ -1,9 +1,18 @@
 /** 评审发现的入库形态。与 src/review/findings.ts 的解析结果共用字段，另外带稳定身份与轮次信息。 */
 import type { ParsedFinding, ParsedReview } from './findings.ts'
 
-/** 入库的一条发现：解析结果加上指纹。 */
+/** 一条发现的人工判定。没有判决时视为待定。 */
+export type FindingVerdict = 'pending' | 'confirmed' | 'incorrect' | 'intentional' | 'preexisting'
+
+/** 入库的一条发现：解析结果加上指纹，以及人的判决。 */
 export interface StoredReviewFinding extends ParsedFinding {
   fingerprint: string
+  /** 人的判定；缺省表示还没有人看。 */
+  verdict?: FindingVerdict
+  /** 判定人，由面板写入。 */
+  verdictBy?: string
+  verdictAt?: string
+  verdictReason?: string
 }
 
 /** 一次评审在库里的形态：一个仓库加一个请求号加一个提交号对应一条记录。 */

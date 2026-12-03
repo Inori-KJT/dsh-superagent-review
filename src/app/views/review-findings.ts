@@ -6,7 +6,7 @@
  */
 import { KV } from '../../kv.ts'
 import { canonicalBlock, fingerprintOf, MARKER, parseReviewComment } from '../../review/findings.ts'
-import type { ReviewFindingRecord, StoredReviewFinding } from '../../review/records.ts'
+import type { FindingVerdict, ReviewFindingRecord, StoredReviewFinding } from '../../review/records.ts'
 import type { Store } from '../store.ts'
 
 export interface SaveReviewFindingsInput {
@@ -108,4 +108,69 @@ export function readReviewFindings(store: Store, repo: string, pr?: number, head
   return rows
     .filter(record => record.repo === name && (pr === undefined || record.pr === pr) && (head === undefined || record.head === head.trim().toLowerCase()))
     .sort((a, b) => b.storedAt.localeCompare(a.storedAt))
+}
+
+/** 面板一行：一次评审的记录加上它的判决统计。 */
+export interface ReviewFindingsRow extends ReviewFindingRecord {
+  counts: Record<FindingVerdict, number>
+}
+
+const emptyCounts = (): Record<FindingVerdict, number> =>
+  ({ pending: 0, confirmed: 0, incorrect: 0, intentional: 0, preexisting: 0 })
+
+function count(record: ReviewFindingRecord): Record<FindingVerdict, number> {
+  const counts = emptyCounts()
+  for (const finding of record.findings) counts[finding.verdict ?? 'pending'] += 1
+  return counts
+}
+
+/** 面板要的列表：全部评审记录，按时间倒序；给出仓库时只取该仓库。 */
+export function listReviewFindings(store: Store, repo?: string): ReviewFindingsRow[] {
+  const name = repo?.trim().toLowerCase()
+  const rows = store.db
+    .prepare('SELECT value FROM kv WHERE key GLOB ?')
+    .all(KV.review.findings.prefix + '*')
+    .map(row => JSON.parse(String(row.value)) as ReviewFindingRecord)
+    .filter(record => !name || record.repo === name)
+    .sort((a, b) => b.storedAt.localeCompare(a.storedAt))
+  return rows.map(record => ({ ...record, counts: count(record) }))
+}
+
+export interface SaveVerdictInput {
+  repo: string
+  pr: number
+  head: string
+  fingerprint: string
+  verdict: FindingVerdict
+  reason?: string
+  /** 读到的那一版记录，冲突时拒绝写入，要求刷新。 */
+  revision: number
+  /** 判定人；面板写 panel。 */
+  by: string
+  now?: number
+}
+
+/**
+ * 写入一条发现的人工判定。
+ * @throws 当记录不存在、版本已变或发现不在记录里时抛出，消息说明该刷新还是该换目标。
+ */
+export function saveReviewVerdict(store: Store, input: SaveVerdictInput): { revision: number } {
+  const key = reviewFindingsKey(input.repo, input.pr, input.head)
+  return store.atomic(() => {
+    const record = store.get(key)
+    if (!record) throw new Error('没有这次评审的记录，请刷新页面')
+    if (record.revision !== input.revision) throw new Error('这条评审记录已经变化，请刷新后再判')
+    const finding = record.findings.find(item => item.fingerprint === input.fingerprint)
+    if (!finding) throw new Error('这条发现不在当前记录里，请刷新页面')
+    const at = new Date(input.now ?? Date.now()).toISOString()
+    const next: ReviewFindingRecord = {
+      ...record,
+      findings: record.findings.map(item => item.fingerprint === input.fingerprint
+        ? { ...item, verdict: input.verdict, verdictBy: input.by, verdictAt: at, ...(input.reason ? { verdictReason: input.reason } : {}) }
+        : item),
+      revision: record.revision + 1,
+    }
+    store.set(key, next)
+    return { revision: next.revision }
+  })
 }

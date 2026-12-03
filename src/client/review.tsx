@@ -4,6 +4,7 @@ import { usePoll } from './api.ts'
 import { useAction, usePanel } from './provider.tsx'
 import { Button, Icon, Tag } from './controls.tsx'
 import { Section } from './widgets.tsx'
+import { ReviewFindings } from './reviewFindings.tsx'
 import type { DshSuperagentKey } from './locales.ts'
 
 const deliveryMetrics = new Set(['prs', 'merged', 'humanTime', 'wait'])
@@ -371,6 +372,7 @@ export function ReviewPage() {
           {error.message}
         </p>
       )}
+      <ReviewFindings />
       {!data ? (
         !error && <p>{t('loading')}</p>
       ) : (

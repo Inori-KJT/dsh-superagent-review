@@ -584,3 +584,6 @@ a.dt-btn, a.dt-btn:hover { text-decoration: none; }
 .dt-rf-outcome-table td { padding: 3px 6px; border-bottom: 0.5px solid var(--dsw-alias-border-l4); color: var(--dsw-alias-label-secondary); vertical-align: middle; }
 .dt-rf-outcome-table td:last-child { text-align: right; white-space: nowrap; }
 .dt-rf-outcome-summary { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--dsw-alias-label-secondary); margin: 4px 0 8px; }
+
+/* Round-to-round difference tags in the thread view. */
+.dt-rf-diff { display: flex; gap: 6px; margin: 0 0 6px; padding-left: 2px; }

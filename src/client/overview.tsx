@@ -85,7 +85,7 @@ export function OverviewPage() {
         {t('reviewDueLine', { count: String(pending.overdue), hours: String(pending.thresholdHours), oldest })}
         {pending.deferred > 0 ? ` ${t('reviewDueDeferred', { count: String(pending.deferred) })}` : ''}
       </p>
-      <Button variant="outline" size="sm" onClick={() => navigate({ page: 'review' })}>{t('reviewDueOpen')}</Button>
+      <Button variant="outline" size="sm" onClick={() => navigate({ page: 'review', query: { focus: 'overdue' } })}>{t('reviewDueOpen')}</Button>
     </Section>}
     <Section icon="inbox" title={t('pendingTickets')} count={data.person.length}>
       {data.person.length ? <ul className="dt-list dt-cards">{data.person.map(ticket => <TicketLine key={ticket.id} ticket={ticket} question

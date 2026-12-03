@@ -50,6 +50,9 @@ import { mainTools, type MainToolsHost } from './tools/main.ts'
 import { executorTools, type ExecutorToolsHost } from './tools/executor.ts'
 import { PrWorkflow } from './pr-workflow.ts'
 import { reviewCandidate, modelCall } from './pr-reviewer.ts'
+import { pullOf } from '../sources/github-pull.ts'
+import { githubRepository } from '../sources/github-trigger.ts'
+import { saveReviewFindings } from './views/review-findings.ts'
 import { PipelineClient } from './tools/pipeline.ts'
 import { ImagesClient } from './tools/images.ts'
 import { PluginUpdater, updateLocations } from './updates.ts'
@@ -196,6 +199,15 @@ export class Runtime extends Service implements SourceHost {
             job.rounds.at(-1)?.checks.length ? job.rounds.at(-1) : undefined,modelCall(ctx,job.model,signal))
         }})
       this.toolHost = { review:this.reviews, context: ctx, engine, store, prompts, sessions, settings: this.settings, assessor, resources,
+        reviewFindings: { save: (ticket, payload) => {
+          const source = runtime.context({ kind: 'github', health: ['github'] })
+          const trigger = source.triggers.get(ticket.origin.triggerId)
+          const url = this.reviews.get(ticket.id)?.url ?? trigger?.channel?.address.url ?? trigger?.url ?? ''
+          const repository = githubRepository(url)
+          const pr = pullOf(ticket)
+          if (!repository || !pr) throw new Error('这次评审找不到对应的仓库与合并请求；先把工单绑定到一个 PR，再提交评审结果。')
+          return saveReviewFindings(store, { repo: repository, pr, ticketId: ticket.id, payload })
+        } },
         get github() { return runtime.context({ kind: 'github', health: ['github'] }) },
         pipeline, images: new ImagesClient(() => store.settings()),
         pipelineDefaults: () => store.settings().pipeline,

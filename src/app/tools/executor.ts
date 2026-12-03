@@ -15,8 +15,46 @@ import { pipelineRunShareText, pipelineTools, type PipelineClient, type Pipeline
 import { imagesTools, type ImagesClient } from './images.ts'
 import type { PipelineConfig } from '../../policy.ts'
 
+/**
+ * 工人提交评审结果时用的形状。
+ *
+ * 字段尽量宽松：只有 file 与 title 是硬要求，其余交给解析器降级处理，
+ * 这样模型宁愿把说不清的部分写成 detail，也不会为了凑字段而编造。
+ */
+export const reviewResultSchema = z.looseObject({
+  review: z.looseObject({
+    head: z.string().trim().min(7).max(64).describe('The reviewed head commit SHA, from the pull request head.'),
+    base: z.string().trim().min(7).max(64).describe('The base commit SHA the review compared against.'),
+    verdict: z.enum(['needs_fix', 'approve', 'needs_human']).describe('needs_fix with any blocker or major finding; needs_human when the evidence is not enough.'),
+    mode: z.enum(['full', 'incremental']).optional().describe('incremental only when the review covered the diff since the previous head.'),
+    round: z.number().int().min(1).max(99).optional(),
+    checks: z.array(z.string()).optional().describe('Commands actually run and their results; leave empty when nothing ran.'),
+    gaps: z.array(z.string()).optional().describe('What this environment could not verify but matters for merging.'),
+  }),
+  findings: z.array(z.looseObject({
+    file: z.string().trim().min(1),
+    title: z.string().trim().min(1),
+    line: z.number().int().positive().optional(),
+    severity: z.string().optional().describe('blocker, major, minor or nit; leave it out when unsure.'),
+    category: z.string().optional(),
+    trigger: z.string().optional(),
+    outcome: z.string().optional(),
+    detail: z.string().optional().describe('A paragraph in plain words when trigger and outcome cannot be separated.'),
+    evidence: z.string().optional(),
+    introducedByChange: z.string().optional(),
+    confidence: z.string().optional(),
+  })).max(50).optional(),
+})
+
+/** 评审结果入库的入口：校验、按指纹去重、写库，并返回贴回评论的标准结构块。 */
+export interface ReviewFindingsHost {
+  save(ticket: Ticket, payload: unknown): import('../views/review-findings.ts').SavedReviewFindings
+}
+
 export interface ExecutorToolsHost {
   readonly review?: Pick<import('../pr-workflow.ts').PrWorkflow,'get'|'enabled'|'submit'|'preflight'>
+  /** 不提供时不注册 `orchestrator_review_result`。 */
+  readonly reviewFindings?: ReviewFindingsHost
   readonly engine: Pick<EngineForExecutor, 'report' | 'reply' | 'markUnrelated' | 'handback' | 'followForContext'>
   readonly store: Pick<Store, 'tickets' | 'replyStatus' | 'atomic'>
   readonly sessions: Pick<Sessions, 'relay' | 'notify'>
@@ -63,6 +101,12 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
       name:'orchestrator_pre_review',description:'Run independent read-only pre-PR review on the committed ticket checkout before opening a PR. Provide the target base SHA and test evidence.',
       schema:z.object({base_sha:z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i),test_evidence:z.string().trim().min(1).max(10000)}).strict(),
       execute:(args,signal)=>host.review!.preflight(ticket,args.base_sha,args.test_evidence,signal),
+    })] : []),
+    ...(host.reviewFindings ? [tool({
+      name: 'orchestrator_review_result',
+      description: 'Store this code review for the ticket pull request and receive the canonical block to append to the comment. Call it once, after finishing the review and before posting the comment. Pass the same review object and findings the comment will carry, then paste the returned block field verbatim at the end of the comment.',
+      schema: reviewResultSchema,
+      execute: (args: z.infer<typeof reviewResultSchema>) => Promise.resolve(host.reviewFindings!.save(ticket, args)),
     })] : []),
     ...imagesTools(host.images),
     ...pipelineTools(host.pipeline, pipelineDefaults, shareRun),

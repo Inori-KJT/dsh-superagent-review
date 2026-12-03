@@ -5,6 +5,7 @@
  * 理由：写作端严格会逼模型硬凑字段或干脆不报，而解析端严格只会让一条发现降级成"需人工确认"。
  * 因此本模块的行为是"尽量收下，并把收下的代价写进 warnings"。
  */
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 
 /** 结构块的标记行。取最后一次出现，避免正文里引用旧块。 */
@@ -274,4 +275,37 @@ export function parseReviewComment(text: string, changedFiles?: readonly string[
       unlocated: unlocated.length,
     },
   }
+}
+
+/** 一条发现的稳定身份：路径、行号与归一化后的标题。跨轮次比对与去重都用它。 */
+export function fingerprintOf(finding: Pick<ParsedFinding, 'file' | 'line' | 'title'>): string {
+  const normalized = finding.title.replace(/\s+/g, ' ').trim().toLowerCase()
+  return createHash('sha1').update(`${finding.file.trim()}\n${finding.line}\n${normalized}`).digest('hex').slice(0, 16)
+}
+
+/** 把已解析的评审结果写成评论里那段标准结构块，保证库里存的与评论里贴的是同一份。 */
+export function canonicalBlock(value: ParsedReview): string {
+  const findings = value.findings.map(finding => ({
+    file: finding.file,
+    line: finding.line,
+    severity: finding.severity,
+    title: finding.title,
+    ...(finding.category ? { category: finding.category } : {}),
+    ...(finding.trigger ? { trigger: finding.trigger } : {}),
+    ...(finding.outcome ? { outcome: finding.outcome } : {}),
+    ...(finding.detail ? { detail: finding.detail } : {}),
+    ...(finding.evidence ? { evidence: finding.evidence } : {}),
+    ...(finding.introducedByChange ? { introducedByChange: finding.introducedByChange } : {}),
+    ...(finding.confidence ? { confidence: finding.confidence } : {}),
+  }))
+  const review = {
+    head: value.review.head,
+    base: value.review.base,
+    verdict: value.review.verdict,
+    mode: value.review.mode,
+    ...(value.review.round !== undefined ? { round: value.review.round } : {}),
+    ...(value.review.checks.length ? { checks: value.review.checks } : {}),
+    ...(value.review.gaps.length ? { gaps: value.review.gaps } : {}),
+  }
+  return `${MARKER}\n\`\`\`json\n${JSON.stringify({ review, findings })}\n\`\`\``
 }

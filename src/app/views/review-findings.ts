@@ -1,0 +1,111 @@
+/**
+ * 评审结果的入库与读取。
+ *
+ * 一次评审对应一条记录，键是仓库、请求号与提交号；记录内的发现按指纹去重，
+ * 因此同一次评审被提交两遍只会增加修订号，不会产生重复条目。
+ */
+import { KV } from '../../kv.ts'
+import { canonicalBlock, fingerprintOf, MARKER, parseReviewComment } from '../../review/findings.ts'
+import type { ReviewFindingRecord, StoredReviewFinding } from '../../review/records.ts'
+import type { Store } from '../store.ts'
+
+export interface SaveReviewFindingsInput {
+  /** 仓库全名，例如 TokensService/agentic-xds。 */
+  repo: string
+  /** 合并请求编号。 */
+  pr: number
+  /** 产出这次评审的工单，便于回溯。 */
+  ticketId?: string
+  /** 工人提交的评审对象，形如 { review, findings }。 */
+  payload: unknown
+  now?: number
+}
+
+export interface SavedReviewFindings {
+  stored: true
+  repository: string
+  pr: number
+  head: string
+  base: string
+  verdict: ReviewFindingRecord['verdict']
+  /** 本次新收下的发现条数，已存在的按指纹跳过。 */
+  added: number
+  /** 记录里现有的发现总数。 */
+  findings: number
+  revision: number
+  /** 贴回评论用的标准结构块，与库里存的是同一份。 */
+  block: string
+  /** 整条记录级别的提示，例如结论与发现不自洽。 */
+  warnings: string[]
+}
+
+/** 一条评审记录的键。仓库名统一小写，避免大小写造成两条记录。 */
+export function reviewFindingsKey(repo: string, pr: number, head: string) {
+  return KV.review.findings(JSON.stringify([repo.trim().toLowerCase(), pr, head.trim().toLowerCase()]))
+}
+
+/**
+ * 收下工人提交的评审结果。
+ * @throws 当提交的内容不满足最小形状（缺头部提交号、缺 base、结论取值不认识）时抛出，消息里写明原因。
+ */
+export function saveReviewFindings(store: Store, input: SaveReviewFindingsInput): SavedReviewFindings {
+  const text = `${MARKER}\n\`\`\`json\n${JSON.stringify(input.payload)}\n\`\`\``
+  const parsed = parseReviewComment(text)
+  if (!parsed.ok) throw new Error(`评审结果不合法：${parsed.message}`)
+  const repo = input.repo.trim().toLowerCase()
+  const key = reviewFindingsKey(repo, input.pr, parsed.value.review.head)
+  const now = new Date(input.now ?? Date.now()).toISOString()
+  return store.atomic(() => {
+    const previous = store.get(key)
+    const merged = new Map<string, StoredReviewFinding>()
+    for (const finding of previous?.findings ?? []) merged.set(finding.fingerprint, finding)
+    let added = 0
+    for (const finding of parsed.value.findings) {
+      const fingerprint = fingerprintOf(finding)
+      if (merged.has(fingerprint)) continue
+      merged.set(fingerprint, { ...finding, fingerprint })
+      added += 1
+    }
+    const value: ReviewFindingRecord = {
+      repo,
+      pr: input.pr,
+      head: parsed.value.review.head,
+      base: parsed.value.review.base,
+      verdict: parsed.value.review.verdict,
+      mode: parsed.value.review.mode,
+      ...(parsed.value.review.round !== undefined ? { round: parsed.value.review.round } : {}),
+      checks: parsed.value.review.checks,
+      gaps: parsed.value.review.gaps,
+      findings: [...merged.values()],
+      ...(input.ticketId ? { ticketId: input.ticketId } : {}),
+      storedAt: previous?.storedAt ?? now,
+      revision: (previous?.revision ?? 0) + 1,
+    }
+    store.set(key, value)
+    return {
+      stored: true as const,
+      repository: value.repo,
+      pr: value.pr,
+      head: value.head,
+      base: value.base,
+      verdict: value.verdict,
+      added,
+      findings: value.findings.length,
+      revision: value.revision,
+      block: canonicalBlock(parsed.value),
+      warnings: parsed.value.warnings,
+    }
+  })
+}
+
+/** 读取某个仓库的评审记录，可按请求号与提交号收窄。 */
+export function readReviewFindings(store: Store, repo: string, pr?: number, head?: string): ReviewFindingRecord[] {
+  const rows = store.db
+    .prepare('SELECT value FROM kv WHERE key GLOB ?')
+    .all(KV.review.findings.prefix + '*')
+    .map(row => JSON.parse(String(row.value)) as ReviewFindingRecord)
+  const name = repo.trim().toLowerCase()
+  return rows
+    .filter(record => record.repo === name && (pr === undefined || record.pr === pr) && (head === undefined || record.head === head.trim().toLowerCase()))
+    .sort((a, b) => b.storedAt.localeCompare(a.storedAt))
+}

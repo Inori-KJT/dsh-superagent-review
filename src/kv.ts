@@ -23,7 +23,9 @@ export function family<V, A extends unknown[] = [string]>(prefix: string, format
 export const KV = {
   workerModel: family<string>('review-worker-model:'),
   workflow: family<import('./review-workflow.ts').ReviewWorkflow>('pr-workflow:'),
-  review: { replay: family<ReplayResult>('review-replay:'), pulls: family<ObservedPull>('review-pull:'), runs: family<VerificationEvidence>('review-run:'), samples: family<SampleRecord>('review-sample:') },
+  review: { replay: family<ReplayResult>('review-replay:'), pulls: family<ObservedPull>('review-pull:'), runs: family<VerificationEvidence>('review-run:'), samples: family<SampleRecord>('review-sample:'),
+    /** 一次评审的结构化发现，键是仓库、请求号与提交号：由 `orchestrator_review_result` 写入，页面与指标读它。 */
+    findings: family<import('./review/records.ts').ReviewFindingRecord>('review-finding:') },
   /** Store: current database schema version. */
   store: { schema: record<number>('schema') },
   /** Settings: current revision, per-block revision, and saved settings snapshots (including the current one). */

@@ -16,3 +16,27 @@ description: 使用 gh 读取 GitHub 或 GitCode 的 Issue、PR、评论及平�
 当 DSH_SUPERAGENT_PLATFORM=gitcode 时，在 gitcode.com 使用相同的 gh 命令。通过 `gh api repos/<OWNER>/<REPO>/pulls/<PR>/comments` 发送 PR 会话评论。GitCode 缺少兼容的 CI、评审结论、评审线程回复、通知及自动合并 API。不要在那里请求 CI、调用 GitHub GraphQL 修改评审线程或启用自动合并。支持 gh pr create、gh pr view、gh pr list 和 gh pr close。PR 头引用为 refs/merge-requests/<number>/head。
 
 GitCode 代码检视先读 `github/pulls/<PR>` 的 `head_sha`、`base_sha`，再读 `/files`、`/diff` 和 `/commits/1`（均接在同一 PR 路径后）。用 next_offset 读完当前快照，提交列表按 next_resource 翻页。diff 为空或 too_large 时，在工单目录 fetch 对应 MR head，核对 HEAD 与 head_sha，再用 git diff、git show 和项目测试命令检视完整变更。仅在实际运行测试后报告通过。
+
+## 检视结论的结构块
+
+对 PR 或 MR 做代码检视时，结论分两部分：人读的正文在前，结构块在最后。正文写结论档位与最该先看的三条，细节放进结构块；正文超过 500 字时，先确认细节是否已经进了结构块。
+
+结构块是消息的最后一段，先一行标记，再一个 json 代码块：
+
+```
+<!-- superagent-review:v1 -->
+{"review":{...},"findings":[...]}
+```
+
+`review` 必须有 `head`、`base`、`verdict` 三个字段。`head` 与 `base` 取 `github/pulls/<PR>` 的 `head_sha` 与 `base_sha`。`verdict` 取 `needs_fix`、`approve`、`needs_human` 之一。可选 `mode`（`full` 或 `incremental`）、`round`、`checks`（实际跑过的命令与结果）、`gaps`（无法在本环境验证的事项）。
+
+`findings` 每条必须有 `file`、`line`、`severity`、`title` 四个字段。`severity` 取 `blocker`、`major`、`minor`、`nit`。其余字段按需写：`category`、`trigger`、`outcome`、`evidence`、`introducedByChange`、`confidence`。**说不清触发条件与错误结果时，把那段自然语言写进 `detail`，并把 `confidence` 写 `low`；这比硬凑字段有用。** 没有发现时 `findings` 写空数组且 `verdict` 写 `approve`。最多 50 条。不要在块里写凭据、令牌、内网地址或用户家目录路径。读不到 `head_sha` 或 `base_sha` 时不要写这个块，改为在正文说明缺口。
+
+示例：
+
+```
+<!-- superagent-review:v1 -->
+{"review":{"head":"0bede5ddd1525b30d47bd26e0460d0a487930f8b","base":"22dd9d45624cd5ebd4dfe60bdce20229b711d67a","verdict":"needs_fix","checks":["bash -n 11/11 通过"],"gaps":["真实 buildx 直推未在本环境验证"]},"findings":[{"file":"ci/pipeline-build.sh","line":15,"severity":"major","title":"默认组件名仍固定为 xds，新默认命名在流水线入口不生效","trigger":"经流水线入口构建且未显式传 COMPONENT_NAME","outcome":"产物标签与推送仓库仍为旧名","evidence":"ci/pipeline-build.sh:15 与 README:3-8 对照","confidence":"high"},{"file":"build_x86_64.sh","line":372,"severity":"minor","title":"直推路径未加 --provenance=false，产物类型与旧路径不同","detail":"本机实测 buildx 0.30.1 默认生成 attestation，tag 指向 OCI index；需确认下游是否依赖单一 manifest。","confidence":"low"}]}
+```
+
+解析器对缺字段是宽容的：`file` 与 `title` 缺失才会丢弃该条，`line` 不合法按 1 处理，`severity` 缺省按 `minor`，其余缺失只记提示。因此把力气花在把问题说清楚上，不必为了形状完整而凑字段。

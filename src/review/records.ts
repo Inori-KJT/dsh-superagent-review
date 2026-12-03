@@ -2,9 +2,18 @@
 import type { ParsedFinding, ParsedReview } from './findings.ts'
 
 /** 一条发现的人工判定。没有判决时视为待定。 */
-export type FindingVerdict = 'pending' | 'confirmed' | 'incorrect' | 'intentional' | 'preexisting'
+export type FindingVerdict = 'pending' | 'confirmed' | 'incorrect' | 'intentional' | 'preexisting' | 'deferred'
 
-/** 入库的一条发现：解析结果加上指纹，以及人的判决。 */
+/** 一次判决变更，按时间累积，最新的在后。 */
+export interface VerdictChange {
+  verdict: FindingVerdict
+  by: string
+  at: string
+  /** 判定人写的备注，可空。 */
+  note?: string
+}
+
+/** 入库的一条发现：解析结果加上指纹，以及人的判决与判决历史。 */
 export interface StoredReviewFinding extends ParsedFinding {
   fingerprint: string
   /** 人的判定；缺省表示还没有人看。 */
@@ -13,6 +22,8 @@ export interface StoredReviewFinding extends ParsedFinding {
   verdictBy?: string
   verdictAt?: string
   verdictReason?: string
+  /** 每次改判都追加一条，撤销也记一条。 */
+  history?: VerdictChange[]
 }
 
 /** 一次评审在库里的形态：一个仓库加一个请求号加一个提交号对应一条记录。 */

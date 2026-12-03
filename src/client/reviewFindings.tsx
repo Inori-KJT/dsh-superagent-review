@@ -1,31 +1,30 @@
 /**
- * 评审运营页顶部的发现工作台。
+ * 评审运营页的发现工作台。
  *
- * 形态上按"一条发现一张卡"排，不按表格排：发现正文长、路径长，表格会把两者都挤成一团。
- * 每张卡自带位置、触发条件、错误结果、证据与四个判决按钮；判决写入后当场回显判定人与时间，
- * 因此点完按钮不会只剩一个按下去的状态。
+ * 排版原则：一行只管一个维度（严重度、判定、视图各占一行），一条发现一张卡，
+ * 判决先选再写备注再提交，提交后显示已过时长并可撤销，每次改判都留历史。
  */
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReviewFindingsRow } from '../app/views/review-findings.ts'
-import type { FindingVerdict, StoredReviewFinding } from '../review/records.ts'
+import type { FindingVerdict, StoredReviewFinding, VerdictChange } from '../review/records.ts'
 import { usePoll } from './api.ts'
-import { Button, Icon, Pill, Tag, type TagTone } from './controls.tsx'
+import { Button, Icon, Pill, SegmentedControl, Tag, type TagTone } from './controls.tsx'
 import { usePanel } from './provider.tsx'
 import { Section } from './widgets.tsx'
 
-const VERDICTS: FindingVerdict[] = ['confirmed', 'incorrect', 'intentional', 'preexisting']
+const JUDGEABLE: FindingVerdict[] = ['confirmed', 'incorrect', 'intentional', 'preexisting', 'deferred']
+const ALL_VERDICTS: FindingVerdict[] = ['pending', ...JUDGEABLE]
 const SEVERITIES = ['blocker', 'major', 'minor', 'nit'] as const
 type Severity = typeof SEVERITIES[number]
+type View = 'byPr' | 'byReview'
 
+const PENDING: FindingVerdict = 'pending'
 const SEVERITY_TONE: Record<Severity, TagTone> = { blocker: 'danger', major: 'warning', minor: 'info', nit: 'outline' }
 const VERDICT_TONE: Record<FindingVerdict, TagTone> = {
-  confirmed: 'success', incorrect: 'danger', intentional: 'neutral', preexisting: 'warning', pending: 'outline',
+  confirmed: 'success', incorrect: 'danger', intentional: 'neutral', preexisting: 'warning', deferred: 'info', pending: 'outline',
 }
-const PENDING: FindingVerdict = 'pending'
-/** 一次评审自己的结论，与单条发现的判决不是同一组枚举。 */
-type ReviewOutcome = ReviewFindingsRow['verdict']
 
-/** 中间省略的长路径：保留末两段文件名，前面用省略号，完整值放 title。 */
+/** 中间省略的长路径：保留末两段，完整值放 title。 */
 export function elidePath(path: string, limit = 52): string {
   if (path.length <= limit) return path
   const parts = path.split('/')
@@ -33,38 +32,70 @@ export function elidePath(path: string, limit = 52): string {
   return tail.length + 2 <= limit ? `…/${tail}` : `…/${parts.at(-1)}`
 }
 
-function severityOf(finding: StoredReviewFinding): Severity {
-  return (SEVERITIES as readonly string[]).includes(finding.severity) ? finding.severity as Severity : 'nit'
+const severityOf = (finding: StoredReviewFinding): Severity =>
+  (SEVERITIES as readonly string[]).includes(finding.severity) ? finding.severity as Severity : 'nit'
+const verdictOf = (finding: StoredReviewFinding): FindingVerdict => finding.verdict ?? PENDING
+const timeOf = (iso?: string) => (iso ?? '').slice(11, 16)
+
+/** 从提交时刻起持续走动的已过时长，形如 00:03:12。 */
+function useElapsed(at: string | undefined): string {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!at) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [at])
+  if (!at) return ''
+  const seconds = Math.max(0, Math.floor((now - Date.parse(at)) / 1000))
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${pad(Math.floor(seconds / 3600))}:${pad(Math.floor((seconds % 3600) / 60))}:${pad(seconds % 60)}`
 }
 
-const verdictOf = (finding: StoredReviewFinding): FindingVerdict => finding.verdict ?? PENDING
-
-/** 一段可能很长的正文：默认截断，给出展开与收起。 */
+/** 一段可能很长的正文：默认截断，可展开。 */
 function Long({ text, limit = 120 }: { text: string; limit?: number }) {
   const { t } = usePanel()
   const [open, setOpen] = useState(false)
   const long = text.length > limit
   return (
-    <span className="dt-rf-long" data-open={open || undefined}>
+    <span className="dt-rf-long">
       {open || !long ? text : `${text.slice(0, limit)}…`}
-      {long && (
-        <button type="button" className="dt-rf-link" onClick={() => setOpen(!open)}>
-          {t(open ? 'reviewFindings.collapse' : 'reviewFindings.expand')}
-        </button>
-      )}
+      {long && <button type="button" className="dt-rf-link" onClick={() => setOpen(!open)}>
+        {t(open ? 'reviewFindings.collapse' : 'reviewFindings.expand')}
+      </button>}
     </span>
+  )
+}
+
+/** 判决历史：每次改判一条，最新的在前。 */
+function History({ changes }: { changes: VerdictChange[] }) {
+  const { t } = usePanel()
+  return (
+    <ul className="dt-rf-history">
+      {[...changes].reverse().map((change, index) => (
+        <li key={`${change.at}-${index}`}>
+          <span className="dt-rf-history-time">{timeOf(change.at)}</span>
+          <Tag tone={VERDICT_TONE[change.verdict]}>{t(`reviewFindings.${change.verdict}` as 'reviewFindings.confirmed')}</Tag>
+          <span className="dt-rf-history-by">{change.by}</span>
+          {change.note ? <span className="dt-rf-history-note">{change.note}</span> : null}
+        </li>
+      ))}
+    </ul>
   )
 }
 
 function FindingCard({ finding, busy, judge }: {
   finding: StoredReviewFinding
   busy: boolean
-  judge: (finding: StoredReviewFinding, verdict: FindingVerdict) => Promise<void>
+  judge: (finding: StoredReviewFinding, verdict: FindingVerdict, note?: string) => Promise<void>
 }) {
   const { t, notify } = usePanel()
+  const [draft, setDraft] = useState<{ verdict: FindingVerdict; note: string }>()
+  const [showHistory, setShowHistory] = useState(false)
   const severity = severityOf(finding)
   const verdict = verdictOf(finding)
   const location = `${finding.file}:${finding.line}`
+  const elapsed = useElapsed(finding.verdictAt)
+  const history = finding.history ?? []
   const copy = async (text: string, label: string) => {
     try {
       await navigator.clipboard.writeText(text)
@@ -97,86 +128,112 @@ function FindingCard({ finding, busy, judge }: {
         {finding.warnings.length ? (<><dt>{t('reviewFindings.warnings')}</dt><dd className="dt-rf-warn">{finding.warnings.join('；')}</dd></>) : null}
       </dl>
       <footer className="dt-rf-actions">
-        {VERDICTS.map(item => (
-          <Pill key={item} active={verdict === item} onClick={() => { if (!busy) void judge(finding, item) }}>
-            {t(`reviewFindings.${item}` as 'reviewFindings.confirmed')}
-          </Pill>
-        ))}
-        {busy ? <span className="dt-rf-saving">{t('reviewFindings.saving')}</span>
-          : finding.verdict ? (
-            <span className="dt-rf-judged">
-              {t('reviewFindings.judgedBy', { by: finding.verdictBy ?? '-', at: (finding.verdictAt ?? '').slice(11, 16) })}
-            </span>
-          ) : <span className="dt-rf-judged">{t('reviewFindings.notJudged')}</span>}
+        {draft ? (
+          <div className="dt-rf-note">
+            <label>
+              {t('reviewFindings.noteLabel', { verdict: t(`reviewFindings.${draft.verdict}` as 'reviewFindings.confirmed') })}
+              <textarea rows={2} maxLength={1000} value={draft.note} autoFocus
+                placeholder={t('reviewFindings.notePlaceholder')}
+                onChange={event => setDraft({ ...draft, note: event.target.value })} />
+            </label>
+            <div className="dt-rf-note-actions">
+              <Button variant="primary" size="sm" disabled={busy}
+                onClick={() => { void judge(finding, draft.verdict, draft.note.trim() || undefined) }}>
+                {busy ? t('reviewFindings.saving') : t('reviewFindings.submit')}
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => setDraft(undefined)}>{t('reviewFindings.cancel')}</Button>
+            </div>
+          </div>
+        ) : verdict === PENDING || verdict === 'deferred' ? (
+          <>
+            {JUDGEABLE.map(item => (
+              <Pill key={item} active={verdict === item} onClick={() => setDraft({ verdict: item, note: '' })}>
+                {t(`reviewFindings.${item}` as 'reviewFindings.confirmed')}
+              </Pill>
+            ))}
+            {verdict === 'deferred' ? <span className="dt-rf-judged">{t('reviewFindings.deferredSince', { time: elapsed })}</span> : null}
+          </>
+        ) : (
+          <>
+            <span className="dt-rf-stamp">{t('reviewFindings.submittedAt', { time: elapsed })}</span>
+            <Tag tone={VERDICT_TONE[verdict]}>{t(`reviewFindings.${verdict}` as 'reviewFindings.confirmed')}</Tag>
+            {finding.verdictReason ? <span className="dt-rf-judged">{finding.verdictReason}</span> : null}
+            <Button variant="ghost" size="sm" icon={<Icon name="history" />} onClick={() => setDraft({ verdict, note: finding.verdictReason ?? '' })}>
+              {t('reviewFindings.change')}
+            </Button>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => { void judge(finding, 'pending', undefined) }}>
+              {t('reviewFindings.undo')}
+            </Button>
+          </>
+        )}
+        {history.length > 0 ? (
+          <button type="button" className="dt-rf-link dt-rf-history-toggle" onClick={() => setShowHistory(!showHistory)}>
+            {t('reviewFindings.history', { count: String(history.length) })}
+          </button>
+        ) : null}
       </footer>
+      {showHistory && history.length > 0 ? <History changes={history} /> : null}
     </article>
   )
 }
 
-function ReviewCard({ row, judge, busyKey }: {
+function FindingList({ row, busyKey, judge, filtered }: {
   row: ReviewFindingsRow
-  judge: (row: ReviewFindingsRow, finding: StoredReviewFinding, verdict: FindingVerdict) => Promise<void>
   busyKey: string
+  judge: (row: ReviewFindingsRow, finding: StoredReviewFinding, verdict: FindingVerdict, note?: string) => Promise<void>
+  filtered: (finding: StoredReviewFinding) => boolean
 }) {
-  const { t, navigate, notify } = usePanel()
-  const [severityFilter, setSeverityFilter] = useState<Severity[]>([])
-  const [statusFilter, setStatusFilter] = useState<FindingVerdict[]>([])
-  const [onlyPending, setOnlyPending] = useState(false)
+  const { t } = usePanel()
+  const visible = row.findings.filter(filtered)
+  if (row.findings.length === 0) return <p className="dt-hint">{t('reviewFindings.noFindings')}</p>
+  if (visible.length === 0) return <p className="dt-hint">{t('reviewFindings.noMatch')}</p>
+  return (
+    <>
+      {visible.map(finding => (
+        <FindingCard key={finding.fingerprint} finding={finding} busy={busyKey === finding.fingerprint}
+          judge={(item, verdict, note) => judge(row, item, verdict, note)} />
+      ))}
+    </>
+  )
+}
+
+/** 一次评审的抬头信息与它的检查与缺口。 */
+function ReviewHead({ row }: { row: ReviewFindingsRow }) {
+  const { t, navigate, call, notify } = usePanel()
   const [metaOpen, setMetaOpen] = useState(false)
-  const findings = row.findings
-  const visible = findings.filter(finding => {
-    if (severityFilter.length && !severityFilter.includes(severityOf(finding))) return false
-    if (onlyPending && verdictOf(finding) !== PENDING) return false
-    if (statusFilter.length && !statusFilter.includes(verdictOf(finding))) return false
-    return true
-  })
-  const judged = findings.filter(finding => verdictOf(finding) !== PENDING).length
-  const bySeverity = (severity: Severity) => findings.filter(finding => severityOf(finding) === severity).length
-  const toggle = <T,>(list: T[], value: T): T[] => list.includes(value) ? list.filter(item => item !== value) : [...list, value]
-  const copyAll = async () => {
-    const lines = visible.map(finding => `- ${finding.severity} \`${finding.file}:${finding.line}\` ${finding.title}`)
+  const [closing, setClosing] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const close = async () => {
+    setBusy(true)
     try {
-      await navigator.clipboard.writeText([`${row.repo} #${row.pr} · ${row.verdict} · head ${row.head.slice(0, 8)}`, '', ...lines].join('\n'))
-      notify(t('reviewFindings.copied', { what: t('reviewFindings.finding') }))
-    } catch {
-      notify(t('reviewFindings.copyFailed'))
+      await call('POST tickets/:id/stop', { id: row.ticketId! })
+      notify(t('reviewFindings.ticketEnded'))
+    } catch (failure) {
+      notify(failure instanceof Error ? failure.message : String(failure))
+    } finally {
+      setBusy(false)
+      setClosing(false)
     }
   }
   return (
-    <section className="dt-rf-review">
-      <header className="dt-rf-review-head">
-        <div className="dt-rf-review-title">
-          <strong className="dt-rf-repo">{row.repo}</strong>
-          <span className="dt-rf-number">#{row.pr}</span>
-          {row.url ? <a className="dt-rf-link" href={row.url} target="_blank" rel="noreferrer">{t('reviewFindings.openPr')}</a> : null}
-          <Tag tone={row.verdict === 'approve' ? 'success' : row.verdict === 'needs_fix' ? 'danger' : 'warning'}>{row.verdict}</Tag>
-          <Tag tone={row.mode === 'incremental' ? 'info' : 'neutral'}>{row.mode === 'incremental' ? t('reviewFindings.incremental') : t('reviewFindings.full')}</Tag>
-          {row.round === undefined ? null : <Tag tone="outline">{t('reviewFindings.round', { round: String(row.round) })}</Tag>}
-          {row.ticketId ? <Button variant="ghost" size="sm" onClick={() => navigate({ page: 'execution', id: row.ticketId! })}>{t('term.ticket')}</Button> : null}
-        </div>
-        <div className="dt-rf-progress">
-          <span className="dt-rf-head-sha" title={row.head}>{t('reviewFindings.head', { sha: row.head.slice(0, 8) })}</span>
-          <span>{t('reviewFindings.judged', { judged: String(judged), total: String(findings.length) })}</span>
-          <span className="dt-rf-bar" aria-hidden><i style={{ width: `${findings.length ? (100 * judged) / findings.length : 0}%` }} /></span>
-        </div>
-      </header>
-      <div className="dt-rf-filters">
-        <span className="dt-rf-filter-label">{t('reviewFindings.filterSeverity')}</span>
-        {SEVERITIES.map(severity => (
-          <Pill key={severity} active={severityFilter.includes(severity)} onClick={() => setSeverityFilter(toggle(severityFilter, severity))}>
-            {t(`reviewFindings.${severity}` as 'reviewFindings.blocker')} {bySeverity(severity)}
-          </Pill>
-        ))}
-        <span className="dt-rf-filter-label">{t('reviewFindings.filterVerdict')}</span>
-        {([PENDING, ...VERDICTS] as FindingVerdict[]).map(status => (
-          <Pill key={status} active={statusFilter.includes(status)} onClick={() => setStatusFilter(toggle(statusFilter, status))}>
-            {t(`reviewFindings.${status}` as 'reviewFindings.pending')}
-          </Pill>
-        ))}
-        <Pill active={onlyPending} onClick={() => setOnlyPending(!onlyPending)}>{t('reviewFindings.onlyPending')}</Pill>
-        <span className="dt-rf-spacer" />
-        <Button variant="ghost" size="sm" icon={<Icon name="copy" />} onClick={() => { void copyAll() }}>{t('reviewFindings.copyComment')}</Button>
-        <Button variant="ghost" size="sm" icon={<Icon name={metaOpen ? 'chevron-up' : 'chevron-down'} />} onClick={() => setMetaOpen(!metaOpen)}>
+    <header className="dt-rf-review-head">
+      <div className="dt-rf-review-title">
+        <strong className="dt-rf-repo">{row.repo}</strong>
+        <span className="dt-rf-number">#{row.pr}</span>
+        {row.url ? <a className="dt-rf-link" href={row.url} target="_blank" rel="noreferrer">{t('reviewFindings.openPr')}</a> : null}
+        <Tag tone={row.verdict === 'approve' ? 'success' : row.verdict === 'needs_fix' ? 'danger' : 'warning'}>{row.verdict}</Tag>
+        <Tag tone={row.mode === 'incremental' ? 'info' : 'neutral'}>{t(row.mode === 'incremental' ? 'reviewFindings.incremental' : 'reviewFindings.full')}</Tag>
+        {row.round === undefined ? null : <Tag tone="outline">{t('reviewFindings.round', { round: String(row.round) })}</Tag>}
+        <span className="dt-rf-head-sha" title={row.head}>{t('reviewFindings.head', { sha: row.head.slice(0, 8) })}</span>
+        {row.ticketId ? <Button variant="ghost" size="sm" onClick={() => navigate({ page: 'execution', id: row.ticketId! })}>{t('term.ticket')}</Button> : null}
+        {row.ticketId ? (closing ? (
+          <span className="dt-rf-confirm">
+            <span className="dt-hint">{t('reviewFindings.endConfirm')}</span>
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => { void close() }}>{t('reviewFindings.endTicket')}</Button>
+            <Button variant="ghost" size="sm" onClick={() => setClosing(false)}>{t('reviewFindings.cancel')}</Button>
+          </span>
+        ) : <Button variant="ghost" size="sm" onClick={() => setClosing(true)}>{t('reviewFindings.endTicket')}</Button>) : null}
+        <Button variant="ghost" size="sm" onClick={() => setMetaOpen(!metaOpen)}>
           {t('reviewFindings.checks', { count: String(row.checks.length + row.gaps.length) })}
         </Button>
       </div>
@@ -190,13 +247,7 @@ function ReviewCard({ row, judge, busyKey }: {
             : <p className="dt-hint">{t('reviewFindings.none')}</p>}
         </div>
       ) : null}
-      {findings.length === 0 ? <p className="dt-hint">{t('reviewFindings.noFindings')}</p>
-        : visible.length === 0 ? <p className="dt-hint">{t('reviewFindings.noMatch')}</p>
-          : visible.map(finding => (
-            <FindingCard key={finding.fingerprint} finding={finding} busy={busyKey === finding.fingerprint}
-              judge={(item, verdict) => judge(row, item, verdict)} />
-          ))}
-    </section>
+    </header>
   )
 }
 
@@ -204,14 +255,20 @@ export function ReviewFindings() {
   const { call, t, notify } = usePanel()
   const { data, error, reload } = usePoll(() => call('GET review-findings'), [], 30000)
   const [saving, setSaving] = useState('')
-  const [verdictFilter, setVerdictFilter] = useState<'all' | ReviewOutcome>('all')
-  const judge = useCallback(async (row: ReviewFindingsRow, finding: StoredReviewFinding, verdict: FindingVerdict) => {
+  const [view, setView] = useState<View>('byPr')
+  const [outcome, setOutcome] = useState<'all' | ReviewFindingsRow['verdict']>('all')
+  const [severities, setSeverities] = useState<Severity[]>([])
+  const [verdicts, setVerdicts] = useState<FindingVerdict[]>([])
+  const [onlyPending, setOnlyPending] = useState(false)
+
+  const judge = useCallback(async (row: ReviewFindingsRow, finding: StoredReviewFinding, verdict: FindingVerdict, note?: string) => {
     setSaving(finding.fingerprint)
     try {
       await call('PUT review-findings/verdict', {
-        body: { repo: row.repo, pr: row.pr, head: row.head, fingerprint: finding.fingerprint, verdict, revision: row.revision },
+        body: { repo: row.repo, pr: row.pr, head: row.head, fingerprint: finding.fingerprint, verdict, ...(note ? { note } : {}), revision: row.revision },
       })
-      notify(t('reviewFindings.saved', { verdict: t(`reviewFindings.${verdict}` as 'reviewFindings.confirmed') }))
+      notify(t(verdict === PENDING ? 'reviewFindings.undone' : 'reviewFindings.saved',
+        { verdict: t(`reviewFindings.${verdict}` as 'reviewFindings.confirmed') }))
       await reload()
     } catch (failure) {
       notify(failure instanceof Error ? failure.message : String(failure))
@@ -219,29 +276,111 @@ export function ReviewFindings() {
       setSaving('')
     }
   }, [call, notify, reload, t])
-  const rows = useMemo(() => (data ?? []).filter(row => verdictFilter === 'all' || row.verdict === verdictFilter), [data, verdictFilter])
-  const totals = useMemo(() => {
-    const all = (data ?? []).flatMap(row => row.findings)
-    return { findings: all.length, pending: all.filter(finding => verdictOf(finding) === PENDING).length }
-  }, [data])
+
+  const rows = data ?? []
+  const allFindings = rows.flatMap(row => row.findings)
+  const filtered = useCallback((finding: StoredReviewFinding) => {
+    if (severities.length && !severities.includes(severityOf(finding))) return false
+    if (onlyPending && verdictOf(finding) !== PENDING) return false
+    if (verdicts.length && !verdicts.includes(verdictOf(finding))) return false
+    return true
+  }, [severities, verdicts, onlyPending])
+  const shown = rows.filter(row => (outcome === 'all' || row.verdict === outcome) && row.findings.some(filtered))
+  const countSeverity = (severity: Severity) => allFindings.filter(finding => severityOf(finding) === severity).length
+  const countVerdict = (verdict: FindingVerdict) => allFindings.filter(finding => verdictOf(finding) === verdict).length
+  const toggle = <T,>(list: T[], value: T): T[] => list.includes(value) ? list.filter(item => item !== value) : [...list, value]
+  const groups = useMemo(() => {
+    const map = new Map<string, ReviewFindingsRow[]>()
+    for (const row of shown) {
+      const key = `${row.repo}#${row.pr}`
+      map.set(key, [...(map.get(key) ?? []), row])
+    }
+    // 串线视图按时间正序，最早在上、最新在下，和对话一样从上往下读。
+    return [...map.entries()].map(([key, list]) => [key, [...list].sort((a, b) => a.storedAt.localeCompare(b.storedAt))] as const)
+  }, [shown])
+  const judged = allFindings.filter(finding => verdictOf(finding) !== PENDING).length
+  const copyAll = async () => {
+    const lines = allFindings.filter(filtered).map(finding => `- ${finding.severity} \`${finding.file}:${finding.line}\` ${finding.title}`)
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'))
+      notify(t('reviewFindings.copied', { what: t('reviewFindings.finding') }))
+    } catch {
+      notify(t('reviewFindings.copyFailed'))
+    }
+  }
+
   return (
     <Section title={t('reviewFindings.title')}>
       <div className="dt-rf-toolbar">
-        <span className="dt-hint">
-          {t('reviewFindings.summary', { reviews: String((data ?? []).length), findings: String(totals.findings), pending: String(totals.pending) })}
+        <span className="dt-hint">{t('reviewFindings.summary', {
+          reviews: String(rows.length), findings: String(allFindings.length), pending: String(countVerdict(PENDING)),
+        })}</span>
+        <span className="dt-rf-progress">
+          <span>{t('reviewFindings.judged', { judged: String(judged), total: String(allFindings.length) })}</span>
+          <span className="dt-rf-bar" aria-hidden><i style={{ width: `${allFindings.length ? (100 * judged) / allFindings.length : 0}%` }} /></span>
         </span>
         <span className="dt-rf-spacer" />
+        <SegmentedControl label={t('reviewFindings.view')} value={view} onChange={setView} options={[
+          { value: 'byPr', label: t('reviewFindings.viewByPr') },
+          { value: 'byReview', label: t('reviewFindings.viewByReview') },
+        ]} />
+        <Button variant="ghost" size="sm" icon={<Icon name="refresh" />} onClick={() => { void reload() }}>{t('reviewFindings.refresh')}</Button>
+      </div>
+
+      <div className="dt-rf-filter-row">
+        <span className="dt-rf-filter-label">{t('reviewFindings.filterSeverity')}</span>
+        {SEVERITIES.map(severity => (
+          <Pill key={severity} active={severities.includes(severity)} onClick={() => setSeverities(toggle(severities, severity))}>
+            {t(`reviewFindings.${severity}` as 'reviewFindings.blocker')} {countSeverity(severity)}
+          </Pill>
+        ))}
+      </div>
+      <div className="dt-rf-filter-row">
+        <span className="dt-rf-filter-label">{t('reviewFindings.filterVerdict')}</span>
+        {ALL_VERDICTS.map(status => (
+          <Pill key={status} active={verdicts.includes(status)} onClick={() => setVerdicts(toggle(verdicts, status))}>
+            {t(`reviewFindings.${status}` as 'reviewFindings.pending')} {countVerdict(status)}
+          </Pill>
+        ))}
+        <Pill active={onlyPending} onClick={() => setOnlyPending(!onlyPending)}>{t('reviewFindings.onlyPending')}</Pill>
+        <span className="dt-rf-spacer" />
+        <Button variant="ghost" size="sm" icon={<Icon name="copy" />} onClick={() => { void copyAll() }}>{t('reviewFindings.copyComment')}</Button>
+      </div>
+      <div className="dt-rf-filter-row">
+        <span className="dt-rf-filter-label">{t('reviewFindings.filterOutcome')}</span>
         {(['all', 'needs_fix', 'approve', 'needs_human'] as const).map(value => (
-          <Pill key={value} active={verdictFilter === value} onClick={() => setVerdictFilter(value)}>
+          <Pill key={value} active={outcome === value} onClick={() => setOutcome(value)}>
             {value === 'all' ? t('reviewFindings.all') : value}
           </Pill>
         ))}
-        <Button variant="ghost" size="sm" icon={<Icon name="refresh" />} onClick={() => { void reload() }}>{t('reviewFindings.refresh')}</Button>
       </div>
+
       {error ? <p role="alert" className="dt-error">{error.message}</p> : null}
-      {!data ? <p>{t('loading')}</p> : rows.length === 0 ? <p className="dt-hint">{t('reviewFindings.empty')}</p>
-        : rows.map(row => (
-          <ReviewCard key={`${row.repo}#${row.pr}@${row.head}`} row={row} judge={judge} busyKey={saving} />
+      {!data ? <p>{t('loading')}</p> : shown.length === 0 ? <p className="dt-hint">{rows.length ? t('reviewFindings.noMatch') : t('reviewFindings.empty')}</p>
+        : view === 'byReview' ? shown.map(row => (
+          <section className="dt-rf-review" key={`${row.repo}#${row.pr}@${row.head}`}>
+            <ReviewHead row={row} />
+            <FindingList row={row} busyKey={saving} judge={judge} filtered={filtered} />
+          </section>
+        )) : groups.map(([key, list]) => (
+          <section className="dt-rf-review" key={key}>
+            <header className="dt-rf-thread-head">
+              <strong className="dt-rf-repo">{list[0]!.repo}</strong>
+              <span className="dt-rf-number">#{list[0]!.pr}</span>
+              <span className="dt-hint">{t('reviewFindings.rounds', { count: String(list.length) })}</span>
+            </header>
+            <ol className="dt-rf-thread">
+              {list.map((row, index) => (
+                <li className="dt-rf-node" key={`${row.head}`} data-last={index === list.length - 1 || undefined}>
+                  <span className="dt-rf-dot" aria-hidden />
+                  <div className="dt-rf-node-body">
+                    <ReviewHead row={row} />
+                    <FindingList row={row} busyKey={saving} judge={judge} filtered={filtered} />
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </section>
         ))}
     </Section>
   )

@@ -172,8 +172,8 @@ const ReviewVerdictRequest = z.object({
   pr: z.number().int().positive(),
   head: z.string().trim().min(7).max(64),
   fingerprint: z.string().trim().min(1).max(64),
-  verdict: z.enum(['pending', 'confirmed', 'incorrect', 'intentional', 'preexisting']),
-  reason: z.string().trim().max(1000).optional(),
+  verdict: z.enum(['pending', 'confirmed', 'incorrect', 'intentional', 'preexisting', 'deferred']),
+  note: z.string().trim().max(1000).optional(),
   revision: z.number().int().positive(),
 }).strict()
 

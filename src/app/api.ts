@@ -35,7 +35,7 @@ export interface Api {
   'GET review-operations': { response: import('../review-operations.ts').ReviewRow[] }
   'GET review-findings': { query?: { repo?: string }; response: import('./views/review-findings.ts').ReviewFindingsRow[] }
   'PUT review-findings/verdict': { body: { repo: string; pr: number; head: string; fingerprint: string
-    verdict: import('../review/records.ts').FindingVerdict; reason?: string; revision: number }; response: { revision: number } }
+    verdict: import('../review/records.ts').FindingVerdict; note?: string; revision: number }; response: { revision: number } }
   'PUT review-operations/replay': { body: import('../review-operations.ts').ReplayResult; response: { revision: number } }
   'PUT review-operations/sample': { body: { url: string; head: string; revision: number; sample: import('../review-operations.ts').ReviewSample }; response: { revision: number } }
   'GET overview': { response: OverviewView }

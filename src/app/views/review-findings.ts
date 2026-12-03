@@ -119,7 +119,7 @@ export interface ReviewFindingsRow extends ReviewFindingRecord {
 }
 
 const emptyCounts = (): Record<FindingVerdict, number> =>
-  ({ pending: 0, confirmed: 0, incorrect: 0, intentional: 0, preexisting: 0 })
+  ({ pending: 0, confirmed: 0, incorrect: 0, intentional: 0, preexisting: 0, deferred: 0 })
 
 function count(record: ReviewFindingRecord): Record<FindingVerdict, number> {
   const counts = emptyCounts()
@@ -145,7 +145,8 @@ export interface SaveVerdictInput {
   head: string
   fingerprint: string
   verdict: FindingVerdict
-  reason?: string
+  /** 判定人写的备注，可空。 */
+  note?: string
   /** 读到的那一版记录，冲突时拒绝写入，要求刷新。 */
   revision: number
   /** 判定人；面板写 panel。 */
@@ -166,10 +167,13 @@ export function saveReviewVerdict(store: Store, input: SaveVerdictInput): { revi
     const finding = record.findings.find(item => item.fingerprint === input.fingerprint)
     if (!finding) throw new Error('这条发现不在当前记录里，请刷新页面')
     const at = new Date(input.now ?? Date.now()).toISOString()
+    const change = { verdict: input.verdict, by: input.by, at, ...(input.note ? { note: input.note } : {}) }
     const next: ReviewFindingRecord = {
       ...record,
       findings: record.findings.map(item => item.fingerprint === input.fingerprint
-        ? { ...item, verdict: input.verdict, verdictBy: input.by, verdictAt: at, ...(input.reason ? { verdictReason: input.reason } : {}) }
+        ? { ...item, verdict: input.verdict, verdictBy: input.by, verdictAt: at,
+          ...(input.note ? { verdictReason: input.note } : {}),
+          history: [...(item.history ?? []), change] }
         : item),
       revision: record.revision + 1,
     }

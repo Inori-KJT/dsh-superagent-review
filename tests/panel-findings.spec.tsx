@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
-// 评审运营页上入库发现的那一块：卡片式排版、中文严重度、路径省略、判决回执。
+// 评审运营页上入库发现的那一块：卡片、分维度筛选、先选再备注再提交、撤销与改判历史。
 import { expect, it } from 'vitest'
 import { zh } from '../src/client/locales.ts'
-import { all, click, mount, settle, tab, text, usePanel } from './fixtures/panel.tsx'
+import { all, click, mount, settle, tab, text, type, usePanel } from './fixtures/panel.tsx'
 import { server } from './fixtures/panel-server.ts'
 
 usePanel()
 
 const path = 'src/inference/vllm_xds/vllm_xds_patch/vllm_xds_patch/vllm/v1/core/sched/scheduler.py'
-const record = {
+const base = {
   repo: 'tokensservice/agentic-xds',
   pr: 53,
   head: 'ba4ac0adb6df9b45f801a49a323cd81fa72c4c1e',
@@ -19,45 +19,66 @@ const record = {
   checks: ['bash -n 11/11 通过'],
   gaps: ['真实 buildx 未在本环境验证'],
   storedAt: '2026-12-03T08:00:00Z',
-  revision: 2,
   ticketId: '7f3ead9b8b5c688b99540e8fb10b0126',
-  counts: { pending: 1, confirmed: 0, incorrect: 0, intentional: 0, preexisting: 0 },
-  findings: [{
-    file: path, line: 1729, severity: 'major' as const,
-    title: 'native_stop 分支缺少 num_computed_tokens 修正',
-    trigger: 'deepseek_v4 与投机解码同时启用且一步返回多个 token',
-    outcome: '被裁掉的 token 仍计入 num_computed_tokens',
-    detail: '本仓库不创建可续跑会话，因此当前部署下不显现。'.repeat(12),
-    fingerprint: 'd80504cffbe93715', warnings: [], confidence: 'high' as const,
-  }],
 }
+const finding = {
+  file: path, line: 1729, severity: 'major' as const,
+  title: 'native_stop 分支缺少 num_computed_tokens 修正',
+  trigger: 'deepseek_v4 与投机解码同时启用且一步返回多个 token',
+  outcome: '被裁掉的 token 仍计入 num_computed_tokens',
+  detail: '本仓库不创建可续跑会话，因此当前部署下不显现。'.repeat(12),
+  fingerprint: 'd80504cffbe93715', warnings: [], confidence: 'high' as const,
+}
+const open = { ...base, revision: 2, counts: { pending: 1, confirmed: 0, incorrect: 0, intentional: 0, preexisting: 0, deferred: 0 },
+  findings: [finding] }
+const judged = { ...base, revision: 3, counts: { pending: 0, confirmed: 1, incorrect: 0, intentional: 0, preexisting: 0, deferred: 0 },
+  findings: [{ ...finding, verdict: 'confirmed' as const, verdictBy: 'panel', verdictAt: '2026-12-03T08:05:00.000Z',
+    verdictReason: '按上游源码复核成立',
+    history: [{ verdict: 'confirmed' as const, by: 'panel', at: '2026-12-03T08:05:00.000Z', note: '按上游源码复核成立' }] }] }
 
-usePanel()
-it('以卡片列出发现：中文严重度、路径中间省略、长正文可展开，判决后给出回执', async () => {
-  server.reviewFindings = [record]
+it('先选判决，再填备注，提交时才写库，并给出回执', async () => {
+  server.reviewFindings = [open]
   await mount()
   await click(tab(zh['tab.review']))
   await settle()
-  expect(text()).toContain(zh['reviewFindings.title'])
   expect(text()).toContain('重要')
   expect(text()).toContain('…/sched/scheduler.py:1729')
   expect(all('.dt-rf-card')).toHaveLength(1)
-  expect(all('.dt-rf-link').some(link => link.textContent === zh['reviewFindings.expand'])).toBe(true)
   await click(all('.dt-rf-actions .dt-pill').find(pill => pill.textContent === zh['reviewFindings.confirmed'])!)
   await settle()
+  const note = document.querySelector<HTMLTextAreaElement>('.dt-rf-note textarea')!
+  expect(note).toBeTruthy()
+  await type(note, '按上游源码复核成立')
+  await click(all('.dt-rf-note-actions button').find(button => button.textContent === zh['reviewFindings.submit'])!)
+  await settle()
   const put = server.requests.find(request => request.method === 'PUT' && request.path.includes('review-findings/verdict'))
-  expect(put?.body).toMatchObject({
-    repo: 'tokensservice/agentic-xds', pr: 53, fingerprint: 'd80504cffbe93715', verdict: 'confirmed', revision: 2,
-  })
+  expect(put?.body).toMatchObject({ repo: 'tokensservice/agentic-xds', pr: 53, fingerprint: 'd80504cffbe93715',
+    verdict: 'confirmed', note: '按上游源码复核成立', revision: 2 })
   expect(text()).toContain('已记为成立')
 })
 
-it('按严重度与待判筛选，筛不到时说明原因', async () => {
-  server.reviewFindings = [record]
+it('已判的卡片不再显示选项，改为已提交时长、撤销与改判记录', async () => {
+  server.reviewFindings = [judged]
   await mount()
   await click(tab(zh['tab.review']))
   await settle()
-  await click(all('.dt-rf-filters .dt-pill').find(pill => pill.textContent?.startsWith(zh['reviewFindings.blocker']))!)
+  expect(all('.dt-rf-actions .dt-pill')).toHaveLength(0)
+  expect(text()).toContain('已提交')
+  expect(all('.dt-rf-actions button').some(button => button.textContent === zh['reviewFindings.undo'])).toBe(true)
+  expect(all('.dt-rf-actions button').some(button => button.textContent === zh['reviewFindings.change'])).toBe(true)
+  await click(all('.dt-rf-history-toggle')[0]!)
+  await settle()
+  expect(text()).toContain('按上游源码复核成立')
+})
+
+it('严重度与判定分两行筛选，筛不到时说明原因', async () => {
+  server.reviewFindings = [open]
+  await mount()
+  await click(tab(zh['tab.review']))
+  await settle()
+  const rows = all('.dt-rf-filter-row')
+  expect(rows.length).toBe(3)
+  await click(all('.dt-rf-filter-row')[0]!.querySelectorAll<HTMLElement>('.dt-pill')[0]!)
   await settle()
   expect(all('.dt-rf-card')).toHaveLength(0)
   expect(text()).toContain(zh['reviewFindings.noMatch'])

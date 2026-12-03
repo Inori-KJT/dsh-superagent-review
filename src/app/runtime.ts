@@ -206,7 +206,7 @@ export class Runtime extends Service implements SourceHost {
           const repository = githubRepository(url)
           const pr = pullOf(ticket) ?? (repository ? githubAddress(url, repository)?.number : undefined)
           if (!repository || !pr) throw new Error('这次评审找不到对应的仓库与合并请求；先把工单绑定到一个 PR，再提交评审结果。')
-          return saveReviewFindings(store, { repo: repository, pr, ticketId: ticket.id, payload })
+          return saveReviewFindings(store, { repo: repository, pr, ticketId: ticket.id, payload, ...(url ? { url } : {}) })
         } },
         get github() { return runtime.context({ kind: 'github', health: ['github'] }) },
         pipeline, images: new ImagesClient(() => store.settings()),

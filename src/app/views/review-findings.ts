@@ -18,6 +18,8 @@ export interface SaveReviewFindingsInput {
   ticketId?: string
   /** 工人提交的评审对象，形如 { review, findings }。 */
   payload: unknown
+  /** 合并请求的网页地址，面板用它做跳转。 */
+  url?: string
   now?: number
 }
 
@@ -71,6 +73,7 @@ export function saveReviewFindings(store: Store, input: SaveReviewFindingsInput)
       pr: input.pr,
       head: parsed.value.review.head,
       base: parsed.value.review.base,
+      ...(input.url ? { url: input.url } : previous?.url ? { url: previous.url } : {}),
       verdict: parsed.value.review.verdict,
       mode: parsed.value.review.mode,
       ...(parsed.value.review.round !== undefined ? { round: parsed.value.review.round } : {}),

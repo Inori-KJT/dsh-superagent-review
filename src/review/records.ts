@@ -21,6 +21,8 @@ export interface ReviewFindingRecord {
   pr: number
   head: string
   base: string
+  /** 合并请求的网页地址，面板用它做跳转；来源没有给出时可缺省。 */
+  url?: string
   verdict: ParsedReview['review']['verdict']
   mode: ParsedReview['review']['mode']
   round?: number

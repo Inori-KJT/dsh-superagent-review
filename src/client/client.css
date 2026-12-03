@@ -502,3 +502,45 @@ a.dt-btn, a.dt-btn:hover { text-decoration: none; }
   .dt-review-record .dt-tag { grid-column: 3; grid-row: 1; }
   .dt-review-scroll table { min-width: 440px; }
 }
+
+/* 评审发现工作台：一条发现一张卡，长路径与长正文各自有收放。 */
+.dt-rf-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.dt-rf-spacer { flex: 1 1 auto; }
+.dt-rf-review { border: 0.5px solid var(--dsw-alias-border-l3); border-radius: 10px; padding: 12px 14px; margin-bottom: 16px; background: var(--dsw-alias-bg-layer-2); }
+.dt-rf-review-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.dt-rf-review-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dt-rf-repo { font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+.dt-rf-number { color: var(--dsw-alias-label-secondary); font-family: ui-monospace, Consolas, monospace; }
+.dt-rf-link { border: none; background: none; padding: 0; font: inherit; font-size: 12px; color: var(--dsw-alias-link); cursor: pointer; text-decoration: underline; }
+.dt-rf-progress { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--dsw-alias-label-tertiary); }
+.dt-rf-head-sha { font-family: ui-monospace, Consolas, monospace; }
+.dt-rf-bar { width: 120px; height: 6px; border-radius: 3px; background: var(--dsw-alias-bg-module-platform); overflow: hidden; }
+.dt-rf-bar i { display: block; height: 100%; background: var(--dsw-alias-state-success-primary); }
+.dt-rf-filters { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 12px 0; }
+.dt-rf-filter-label { font-size: 12px; color: var(--dsw-alias-label-tertiary); }
+.dt-rf-meta { border-left: 2px solid var(--dsw-alias-border-l2); padding: 2px 0 2px 10px; margin-bottom: 12px; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.dt-rf-meta ul { margin: 4px 0 10px; padding-left: 18px; }
+.dt-rf-meta code { font-family: ui-monospace, Consolas, monospace; font-size: 11px; word-break: break-all; }
+.dt-rf-card { border: 0.5px solid var(--dsw-alias-border-l4); border-left: 3px solid var(--dsw-alias-border-l2); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; background: var(--dsw-alias-bg-layer-1); }
+.dt-rf-card[data-severity='blocker'] { border-left-color: var(--dsw-alias-state-error-primary); }
+.dt-rf-card[data-severity='major'] { border-left-color: var(--dsw-alias-state-warn-primary); }
+.dt-rf-card[data-severity='minor'] { border-left-color: var(--dsw-alias-state-business-primary); }
+.dt-rf-card[data-verdict='confirmed'] { background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 4%, transparent); }
+.dt-rf-card[data-verdict='incorrect'] { opacity: 0.7; }
+.dt-rf-card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.dt-rf-title { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.55; flex: 1 1 320px; }
+.dt-rf-location { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 12px; }
+.dt-rf-location code { font-family: ui-monospace, Consolas, monospace; padding: 1px 6px; border-radius: 4px; background: var(--dsw-alias-bg-module-platform); max-width: min(100%, 560px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dt-rf-body { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0 0 8px; font-size: 12px; }
+.dt-rf-body dt { color: var(--dsw-alias-label-tertiary); white-space: nowrap; }
+.dt-rf-body dd { margin: 0; color: var(--dsw-alias-label-secondary); line-height: 1.65; }
+.dt-rf-long { white-space: pre-wrap; word-break: break-word; }
+.dt-rf-long .dt-rf-link { margin-left: 6px; }
+.dt-rf-warn { color: var(--dsw-alias-state-warn-primary); }
+.dt-rf-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 8px; border-top: 0.5px dashed var(--dsw-alias-border-l4); }
+.dt-rf-saving { font-size: 12px; color: var(--dsw-alias-label-tertiary); }
+.dt-rf-judged { font-size: 12px; color: var(--dsw-alias-label-tertiary); margin-left: 6px; }
+@media (max-width: 720px) {
+  .dt-rf-body { grid-template-columns: minmax(0, 1fr); }
+  .dt-rf-body dt { margin-top: 4px; }
+}

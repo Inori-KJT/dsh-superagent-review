@@ -6,6 +6,13 @@ const dir = join(process.cwd(), 'src/client')
 const css = readFileSync(join(dir, 'client.css'), 'utf8')
 const code = readdirSync(dir).filter(name => /\.tsx?$/.test(name)).map(name => readFileSync(join(dir, name), 'utf8')).join('\n')
 
+it('starts with the comment, not a byte-order mark, so the first rule still applies', () => {
+  // A BOM turns the first selector into an unmatched one in some browsers, which drops the page's own padding.
+  expect(css.charCodeAt(0)).not.toBe(0xfeff)
+  expect(css.startsWith('/*')).toBe(true)
+  expect(css.slice(0, 200)).toContain('.dt-page')
+})
+
 it('styles only classes a component uses', () => {
   // Template literals like `dt-btn-${variant}` match any class with that prefix.
   const prefixes = [...code.matchAll(/(dt-[\w-]*-)\$\{/g)].map(match => match[1]!)

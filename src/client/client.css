@@ -1,4 +1,4 @@
-﻿/* Panel layout and local UI controls styled with DSH `--dsw-alias-*` design tokens; one rule per line. */
+/* Panel layout and local UI controls styled with DSH `--dsw-alias-*` design tokens; one rule per line. */
 .dt-page { box-sizing: border-box; height: 100%; overflow: auto; scrollbar-gutter: stable; scroll-padding: 48px 0 72px; container-type: inline-size; padding: 24px clamp(12px, 3vw, 40px) 0; color: var(--dsw-alias-label-primary); }
 /* Deployment page rendered inside DSH Plugin Manager, which owns scrolling and padding. */
 .dt-embedded { container-type: inline-size; color: var(--dsw-alias-label-primary); }
@@ -503,7 +503,7 @@ a.dt-btn, a.dt-btn:hover { text-decoration: none; }
   .dt-review-scroll table { min-width: 440px; }
 }
 
-/* 璇勫鍙戠幇宸ヤ綔鍙帮細涓€鏉″彂鐜颁竴寮犲崱锛岄暱璺緞涓庨暱姝ｆ枃鍚勮嚜鏈夋敹鏀俱€?*/
+/* Review findings workbench: one card per finding; long paths and long text fold independently. */
 .dt-rf-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .dt-rf-spacer { flex: 1 1 auto; }
 .dt-rf-review { border: 0.5px solid var(--dsw-alias-border-l3); border-radius: 10px; padding: 12px 14px; margin-bottom: 16px; background: var(--dsw-alias-bg-layer-2); }
@@ -543,7 +543,7 @@ a.dt-btn, a.dt-btn:hover { text-decoration: none; }
   .dt-rf-body dt { margin-top: 4px; }
 }
 
-/* 鍙戠幇宸ヤ綔鍙扮殑绛涢€夎銆佷覆绾胯鍥俱€佸垽鍐充笌鍘嗗彶銆?*/
+/* Filter rows by dimension, the pull-request thread, and each verdict change. */
 .dt-rf-filter-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 8px; padding-bottom: 8px; border-bottom: 0.5px solid var(--dsw-alias-border-l4); }
 .dt-rf-filter-row:last-of-type { border-bottom: none; }
 .dt-rf-thread-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }

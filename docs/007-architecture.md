@@ -306,7 +306,9 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/review-operations.ts` | Review evidence types and cohort metrics with explicit denominators |
 | `src/review/findings.ts` | The structured block at the end of a review comment, parsed tolerantly: file, line, severity and title are required; detail carries what a reviewer cannot split into trigger and outcome; every downgrade is reported rather than rejected |
 | `src/review/records.ts` | The stored shape of one review: repository, pull request, head and base, verdict, rounds, checks, gaps, and findings that each carry a fingerprint |
-| `src/review/metrics.ts` | The review metrics every surface shares: acceptance and coverage from judged findings, the pending and deferred counts, and the outcome metrics still uncollected with their windows and minimum samples |
+| `src/review/metrics.ts` | The review metrics every surface shares: acceptance and coverage from judged findings, the pending and deferred counts, follow-up rates over collected reviews, and the outcome metrics still uncollected with their windows and minimum samples |
+| `src/review/followups.ts` | Follow-up questions after a review comment: a keyword classifier into clarification, challenge and addition, and a counter that keeps only human comments newer than the review and skips the agent's own |
+| `src/app/review-followups.ts` | Reads one pull request's conversation comments through the Source and returns the counted follow-ups, so the counting can be tested without a store |
 | `src/app/views/review-findings.ts` | Stores a worker's review result under the ticket's repository, pull request and head; merges findings by fingerprint so a resubmission raises the revision instead of duplicating rows, and returns the canonical block to paste into the comment |
 | `src/kv.ts` | `KV`: every family of `kv` records with its key, its value's type and its owner, and the `Key` and `Family` types the Store and `SourceContext.state` take |
 | `src/client/external-transcript.tsx` | Visible Chat rows for persisted and live Codex / Claude Code executor notices, with expandable diagnostics |
@@ -444,6 +446,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/review-findings.spec.ts` | The review block parser: a missing marker, broken JSON, an invalid review envelope, severity synonyms, line coercion, changed-file checks, the last block winning, truncation and inconsistent verdicts |
 | `tests/review-result-tool.spec.ts` | The review result tool and its store: fingerprints, idempotent resubmission, merging late findings, rejected payloads, dropped entries, inconsistent verdicts, filtered reads and the tool schema |
 | `tests/review-metrics.spec.ts` | The shared review metrics: the acceptance denominator leaving out pending and deferred, coverage, empty samples reading as no conclusion rather than zero, and the uncollected outcome metrics with their windows |
+| `tests/review-followups.spec.ts` | Follow-up counting: the keyword classes, the time and author filters, the empty result, and metrics that stop listing follow-ups and cost once collected |
 | `tests/github-pr-verify.spec.ts` | Automatic PR verification: the first-round baseline, submission bodies and exclusions, reservation and unavailability handling, retries, result comments (success, failure, still-running, missing), aborts and restart re-attach, and the polling-round integration |
 | `tests/commands.spec.ts` | CLI calls as the deployment's accounts, the Channels' answers, and repository-scoped GitHub calls |
 | `tests/gitcode-cli.spec.ts` | `scripts/gitcode-gh`: API normalization, notification-free list aggregation, PR operations and local credentials |

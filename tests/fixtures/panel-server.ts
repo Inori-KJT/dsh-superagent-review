@@ -336,6 +336,8 @@ const ROUTES: { [K in keyof Api]: Route<K> } = {
   'GET review-operations': { answer: () => server.reviewRows ?? [] },
   'GET review-findings': { answer: () => server.reviewFindings ?? [] },
   'PUT review-findings/verdict': { body: true, answer: () => ({ revision: 2 }) },
+  'POST review-findings/followups': { body: true, answer: () => ({ revision: 3,
+    followups: { total: 0, clarification: 0, challenge: 0, addition: 0 } }) },
   'PUT review-operations/replay': { body: true, answer: () => ({ revision: 1 }) },
   'PUT review-operations/sample': { body: true, answer: () => ({ revision: 1 }) },
   'GET overview': { answer: overviewView },

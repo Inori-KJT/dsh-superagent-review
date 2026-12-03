@@ -199,11 +199,24 @@ function FindingList({ row, busyKey, judge, filtered }: {
 }
 
 /** 一次评审的抬头信息与它的检查与缺口。 */
-function ReviewHead({ row }: { row: ReviewFindingsRow }) {
+function ReviewHead({ row, onCollected }: { row: ReviewFindingsRow; onCollected: () => Promise<void> }) {
   const { t, navigate, call, notify } = usePanel()
   const [metaOpen, setMetaOpen] = useState(false)
   const [closing, setClosing] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [collecting, setCollecting] = useState(false)
+  const collect = async () => {
+    setCollecting(true)
+    try {
+      await call('POST review-findings/followups', { body: { repo: row.repo, pr: row.pr, head: row.head } })
+      notify(t('reviewFindings.followupCollected'))
+      await onCollected()
+    } catch (failure) {
+      notify(failure instanceof Error ? failure.message : String(failure))
+    } finally {
+      setCollecting(false)
+    }
+  }
   const close = async () => {
     setBusy(true)
     try {
@@ -237,6 +250,14 @@ function ReviewHead({ row }: { row: ReviewFindingsRow }) {
         <Button variant="ghost" size="sm" onClick={() => setMetaOpen(!metaOpen)}>
           {t('reviewFindings.checks', { count: String(row.checks.length + row.gaps.length) })}
         </Button>
+        {row.followups ? (
+          <Tag tone={row.followups.total > 0 ? 'warning' : 'outline'}>
+            {t('reviewFindings.followupSummary', { total: String(row.followups.total), challenge: String(row.followups.challenge) })}
+          </Tag>
+        ) : <Tag tone="quiet">{t('reviewFindings.followupNone')}</Tag>}
+        <Button variant="ghost" size="sm" disabled={collecting} onClick={() => { void collect() }}>
+          {collecting ? t('reviewFindings.saving') : t('reviewFindings.followupRefresh')}
+        </Button>
       </div>
       {metaOpen ? (
         <div className="dt-rf-meta">
@@ -256,6 +277,7 @@ function ReviewHead({ row }: { row: ReviewFindingsRow }) {
 function MetricsBlock({ rows }: { rows: ReviewFindingsRow[] }) {
   const { t } = usePanel()
   const m = useMemo(() => reviewFindingMetrics(rows), [rows])
+  const metrics = m
   const percent = (value: number | null) => value === null ? t('reviewFindings.noData') : `${Math.round(value * 100)}%`
   const dispositions = m.confirmed + m.incorrect + m.intentional + m.preexisting
   return (
@@ -278,6 +300,14 @@ function MetricsBlock({ rows }: { rows: ReviewFindingsRow[] }) {
           <b>{m.findingsPerReview === null ? t('reviewFindings.noData') : m.findingsPerReview.toFixed(1)}</b>
           <span>{t('reviewFindings.perReview')}</span>
           <small>{t('reviewFindings.perReviewHint', { reviews: String(m.reviews) })}</small>
+        </div>
+        <div>
+          <b>{metrics.followups.rate === null ? t('reviewFindings.noData') : `${Math.round(metrics.followups.rate * 100)}%`}</b>
+          <span>{t('reviewFindings.followupRate')}</span>
+          <small>{t('reviewFindings.followupHint', {
+            reviews: String(metrics.followups.collectedReviews), total: String(metrics.followups.total),
+            challenge: String(metrics.followups.challenge),
+          })}</small>
         </div>
         <div>
           <b>{SEVERITIES.map(severity => `${t(`reviewFindings.${severity}` as 'reviewFindings.blocker')} ${m.bySeverity[severity]}`).join(' · ')}</b>
@@ -429,7 +459,7 @@ export function ReviewFindings() {
       {!data ? <p>{t('loading')}</p> : shown.length === 0 ? <p className="dt-hint">{rows.length ? t('reviewFindings.noMatch') : t('reviewFindings.empty')}</p>
         : view === 'byReview' ? shown.map(row => (
           <section className="dt-rf-review" key={`${row.repo}#${row.pr}@${row.head}`}>
-            <ReviewHead row={row} />
+            <ReviewHead row={row} onCollected={reload} />
             <FindingList row={row} busyKey={saving} judge={judge} filtered={filtered} />
           </section>
         )) : groups.map(([key, list]) => (
@@ -444,7 +474,7 @@ export function ReviewFindings() {
                 <li className="dt-rf-node" key={`${row.head}`} data-last={index === list.length - 1 || undefined}>
                   <span className="dt-rf-dot" aria-hidden />
                   <div className="dt-rf-node-body">
-                    <ReviewHead row={row} />
+                    <ReviewHead row={row} onCollected={reload} />
                     <FindingList row={row} busyKey={saving} judge={judge} filtered={filtered} />
                   </div>
                 </li>

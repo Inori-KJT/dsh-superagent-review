@@ -4,7 +4,7 @@
  * 口径来自预注册：采纳率只看已判（待判与暂缓不进分母），覆盖率看已判占全部，
  * 结果类指标（复提、回归、回滚、事故、追问、成本）需要事后窗口与人工处置，当前标为未采集。
  */
-import type { StoredReviewFinding } from './records.ts'
+import type { ReviewFollowups, ReviewUsage, StoredReviewFinding } from './records.ts'
 
 /** 采集口径。改这里等于改预注册，必须同步页面说明。 */
 export const REVIEW_WINDOWS = {
@@ -49,7 +49,26 @@ export interface ReviewFindingMetrics {
   bySeverity: Record<Severity, number>
   /** 平均每次评审的发现条数；无评审为 null。 */
   findingsPerReview: number | null
+  /** 追问采集结果；一次都没采集过时 `collectedReviews` 为 0。 */
+  followups: FollowupMetrics
   uncollected: Uncollected[]
+}
+
+/** 追问的聚合：只在采集过的评审上算比例，没采集的不进分母。 */
+export interface FollowupMetrics {
+  /** 采集过追问的评审次数。 */
+  collectedReviews: number
+  /** 追问总条数。 */
+  total: number
+  clarification: number
+  challenge: number
+  addition: number
+  /** 有追问的评审次数。 */
+  reviewsWithFollowups: number
+  /** 追问率 = 有追问的评审次数 ÷ 采集过的评审次数；无样本为 null。 */
+  rate: number | null
+  /** 平均每次采集到的追问条数；无样本为 null。 */
+  perReview: number | null
 }
 
 const severityOf = (finding: StoredReviewFinding): Severity =>
@@ -59,7 +78,7 @@ const severityOf = (finding: StoredReviewFinding): Severity =>
  * 由已入库的发现算出过程指标。
  * @param rows 每次评审一条记录
  */
-export function reviewFindingMetrics(rows: ReadonlyArray<{ findings: readonly StoredReviewFinding[] }>): ReviewFindingMetrics {
+export function reviewFindingMetrics(rows: ReadonlyArray<{ findings: readonly StoredReviewFinding[]; followups?: ReviewFollowups; usage?: ReviewUsage }>): ReviewFindingMetrics {
   const findings = rows.flatMap(row => row.findings)
   const bySeverity: Record<Severity, number> = { blocker: 0, major: 0, minor: 0, nit: 0 }
   const count = { pending: 0, deferred: 0, confirmed: 0, incorrect: 0, intentional: 0, preexisting: 0 }
@@ -69,6 +88,20 @@ export function reviewFindingMetrics(rows: ReadonlyArray<{ findings: readonly St
   }
   const judged = count.confirmed + count.incorrect + count.intentional + count.preexisting + count.deferred
   const dispositions = count.confirmed + count.incorrect + count.intentional + count.preexisting
+  const followups = followupMetrics(rows)
+  const uncollected: Uncollected[] = [
+    { key: 'recurrence', windowDays: REVIEW_WINDOWS.regressionDays, minimum: REVIEW_WINDOWS.minDispositions },
+    { key: 'regression', windowDays: REVIEW_WINDOWS.regressionDays, minimum: REVIEW_WINDOWS.minDispositions },
+    { key: 'rollback', windowDays: REVIEW_WINDOWS.rollbackDays, minimum: REVIEW_WINDOWS.minDispositions },
+    { key: 'incident', windowDays: REVIEW_WINDOWS.incidentDays, minimum: REVIEW_WINDOWS.minDispositions },
+  ]
+  // 采集到就不再列入未采集；取不到就留着，不拿估计值补。
+  if (followups.collectedReviews === 0) {
+    uncollected.push({ key: 'followups', windowDays: REVIEW_WINDOWS.followupDays, minimum: REVIEW_WINDOWS.minDispositions })
+  }
+  if (!rows.some(row => row.usage !== undefined)) {
+    uncollected.push({ key: 'cost', windowDays: null, minimum: REVIEW_WINDOWS.minCostRuns })
+  }
   return {
     reviews: rows.length,
     findings: findings.length,
@@ -83,14 +116,26 @@ export function reviewFindingMetrics(rows: ReadonlyArray<{ findings: readonly St
     coverage: findings.length ? judged / findings.length : null,
     bySeverity,
     findingsPerReview: rows.length ? findings.length / rows.length : null,
-    uncollected: [
-      { key: 'recurrence', windowDays: REVIEW_WINDOWS.regressionDays, minimum: REVIEW_WINDOWS.minDispositions },
-      { key: 'regression', windowDays: REVIEW_WINDOWS.regressionDays, minimum: REVIEW_WINDOWS.minDispositions },
-      { key: 'rollback', windowDays: REVIEW_WINDOWS.rollbackDays, minimum: REVIEW_WINDOWS.minDispositions },
-      { key: 'incident', windowDays: REVIEW_WINDOWS.incidentDays, minimum: REVIEW_WINDOWS.minDispositions },
-      { key: 'followups', windowDays: REVIEW_WINDOWS.followupDays, minimum: REVIEW_WINDOWS.minDispositions },
-      { key: 'cost', windowDays: null, minimum: REVIEW_WINDOWS.minCostRuns },
-    ],
+    followups,
+    uncollected,
+  }
+}
+
+/** 只在采集过追问的评审上算比例，没采集的不进分母。 */
+function followupMetrics(rows: ReadonlyArray<{ followups?: ReviewFollowups }>): FollowupMetrics {
+  const collected = rows.filter(row => row.followups !== undefined)
+  const sum = (pick: (value: ReviewFollowups) => number) => collected.reduce((total, row) => total + pick(row.followups!), 0)
+  const total = sum(value => value.total)
+  const withFollowups = collected.filter(row => (row.followups?.total ?? 0) > 0).length
+  return {
+    collectedReviews: collected.length,
+    total,
+    clarification: sum(value => value.clarification),
+    challenge: sum(value => value.challenge),
+    addition: sum(value => value.addition),
+    reviewsWithFollowups: withFollowups,
+    rate: collected.length ? withFollowups / collected.length : null,
+    perReview: collected.length ? total / collected.length : null,
   }
 }
 

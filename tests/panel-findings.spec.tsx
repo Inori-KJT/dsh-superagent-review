@@ -105,3 +105,12 @@ it('过程指标只报已采集的量，未采集的结果指标列出窗口与�
   expect(text()).toContain('30 天')
   expect(text()).toContain('14 天')
 })
+
+it('发现行头显示追问采集结果或未采集状态', async () => {
+  server.reviewFindings = [{ ...open, followups: { total: 2, clarification: 1, challenge: 1, addition: 0 } }]
+  await mount()
+  await click(tab(zh['tab.review']))
+  await settle()
+  expect(text()).toContain('追问 2 · 质疑 1')
+  expect(all('.dt-rf-actions').length).toBeGreaterThan(0)
+})

@@ -23,7 +23,8 @@ import type { LinkTarget, ViewHost } from './views/records.ts'
 import type { Variable } from './execution-environment.ts'
 import { policyHistory } from './settings-history.ts'
 import { reviewRows, saveReviewReplay, saveReviewSample } from './views/review.ts'
-import { listReviewFindings, reviewPendingSummary, saveReviewVerdict } from './views/review-findings.ts'
+import { listReviewFindings, readReviewFindings, reviewPendingSummary, saveReviewFollowups, saveReviewVerdict } from './views/review-findings.ts'
+import { readReviewFollowups } from './review-followups.ts'
 import { overview } from './views/overview.ts'
 import { settingsView } from './views/settings.ts'
 import { sourcesStatus, type SetupState } from './views/sources.ts'
@@ -62,6 +63,8 @@ export interface HttpHost {
    *  selectable as a default run target. */
   pipeline: { list(): Promise<PipelineOption[]>; environments(): Promise<PipelineNodeOption[]> }
   readonly updates: PluginUpdater
+  /** 取一个已解析部署的来源上下文，只读；追问采集用它读平台评论。 */
+  readonly context?: (kind: { kind: string; health: readonly string[] }) => import('../sources/host.ts').SourceContext
 }
 /**
  * Represents a client-facing 400 or 404 error raised during management route parsing or lookup.
@@ -168,6 +171,12 @@ const PromptsQuery = z.object({ revision: count.optional(), offset: count.defaul
 const SourceBlock = z.templateLiteral(['source:', z.string().regex(/^[a-z][a-z0-9-]*$/)])
 const SettingsBlockSchema = z.union([z.enum(['policy', 'eval', 'executor', 'pipeline']), SourceBlock])
 const SaveRequest = z.object({ value: z.unknown(), revision: z.number().int().nonnegative() })
+/** 面板要求刷新某次评审的追问时提交的形状。 */
+const ReviewFollowupsRequest = z.object({
+  repo: z.string().trim().min(1).max(200),
+  pr: z.number().int().positive(),
+  head: z.string().trim().min(7).max(64),
+}).strict()
 /** 面板给一条发现下判决时提交的形状；revision 用来拒绝过期的写入。 */
 const ReviewVerdictRequest = z.object({
   repo: z.string().trim().min(1).max(200),
@@ -194,6 +203,17 @@ function routes(runtime: HttpHost): Routes {
     },
     'GET review-operations': () => reviewRows(store),
     'GET review-findings': ({ query }) => listReviewFindings(store, typeof query.repo === 'string' && query.repo ? query.repo : undefined),
+    'POST review-findings/followups': async ({ body }) => {
+      const request = ReviewFollowupsRequest.parse(await body())
+      const source = runtime.context?.({ kind: 'github', health: ['github'] })
+      if (!source) throw new RouteError(400, '追问采集需要已配置的仓库来源')
+      const [record] = readReviewFindings(store, request.repo, request.pr, request.head)
+      if (!record) throw new RouteError(404, '没有这次评审的记录，请刷新页面')
+      let agent = ''
+      try { agent = runtime.deployment.github.login } catch { agent = '' }
+      const followups = await readReviewFollowups(source, request.pr, record.storedAt, agent)
+      return saveReviewFollowups(store, { repo: request.repo, pr: request.pr, head: request.head, followups })
+    },
     'PUT review-findings/verdict': async ({ body }) => {
       const request = ReviewVerdictRequest.parse(await body())
       // 判定人缺省记为 panel；宿主将来接入登录身份时由面板传入。

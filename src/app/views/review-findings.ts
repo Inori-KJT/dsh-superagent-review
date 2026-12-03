@@ -149,6 +149,23 @@ export function listReviewFindings(store: Store, repo?: string): ReviewFindingsR
   return rows.map(record => ({ ...record, counts: count(record) }))
 }
 
+/** 写入一次追问采集结果，覆盖旧的计数并抬高修订号。 */
+export function saveReviewFollowups(store: Store, input: {
+  repo: string
+  pr: number
+  head: string
+  followups: ReviewFollowups
+}): { revision: number; followups: ReviewFollowups } {
+  const key = reviewFindingsKey(input.repo, input.pr, input.head)
+  return store.atomic(() => {
+    const record = store.get(key)
+    if (!record) throw new Error('没有这次评审的记录，请刷新页面')
+    const next: ReviewFindingRecord = { ...record, followups: input.followups, revision: record.revision + 1 }
+    store.set(key, next)
+    return { revision: next.revision, followups: input.followups }
+  })
+}
+
 /** 待判提醒：只看没有判定的发现；暂缓算已判，不催。 */
 export interface ReviewPendingSummary {
   /** 没有判定的发现条数。 */

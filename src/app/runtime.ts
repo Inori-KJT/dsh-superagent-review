@@ -281,6 +281,8 @@ export class Runtime extends Service implements SourceHost {
       configured: () => setup.configured(), links: () => runtime.links(), ticketEnvironment: ticket => runtime.ticketEnvironment(ticket),
       loginGitCode: (cli, token) => setup.loginGitCode(cli, token),
       checkSetup: () => { setup.check() }, requestPass: () => { passes.request() }, models: () => this.ctx.sessionController.modelCatalog(),
+      // 追问采集要读平台评论，因此面板这条只读路径也需要来源上下文。
+      context: kind => runtime.context(kind),
       pipeline: this.toolHost.pipeline }
   }
   /** Idempotent stop; concurrent or repeated calls share the same shutdown promise. */

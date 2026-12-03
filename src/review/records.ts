@@ -63,6 +63,8 @@ export interface ReviewFindingRecord {
   usage?: ReviewUsage
   /** 追问计数；没有采集时整块缺省。 */
   followups?: ReviewFollowups
+  /** 合并之后的人工回看记录：四项结果各自是否在窗口内发生。 */
+  outcomes?: import('./outcomes.ts').OutcomeObservation[]
   /** 合并请求的网页地址，面板用它做跳转；来源没有给出时可缺省。 */
   url?: string
   verdict: ParsedReview['review']['verdict']

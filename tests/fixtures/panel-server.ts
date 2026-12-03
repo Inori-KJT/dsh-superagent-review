@@ -338,6 +338,8 @@ const ROUTES: { [K in keyof Api]: Route<K> } = {
   'PUT review-findings/verdict': { body: true, answer: () => ({ revision: 2 }) },
   'POST review-findings/followups': { body: true, answer: () => ({ revision: 3,
     followups: { total: 0, clarification: 0, challenge: 0, addition: 0 } }) },
+  'POST review-findings/outcome': { body: true, answer: () => ({ revision: 4,
+    observation: { metric: 'regression', happened: false, at: '2026-12-03T10:00:00.000Z', by: 'panel' } }) },
   'PUT review-operations/replay': { body: true, answer: () => ({ revision: 1 }) },
   'PUT review-operations/sample': { body: true, answer: () => ({ revision: 1 }) },
   'GET overview': { answer: overviewView },

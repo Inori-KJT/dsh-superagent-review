@@ -7,6 +7,7 @@
 import { KV } from '../../kv.ts'
 import { canonicalBlock, fingerprintOf, MARKER, parseReviewComment } from '../../review/findings.ts'
 import { REVIEW_WINDOWS } from '../../review/metrics.ts'
+import { earliestOutcomeAt, outcomeWindowOpen, type OutcomeMetric, type OutcomeObservation } from '../../review/outcomes.ts'
 import type { FindingVerdict, ReviewFindingRecord, ReviewFollowups, ReviewUsage, StoredReviewFinding } from '../../review/records.ts'
 import type { Store } from '../store.ts'
 
@@ -147,6 +148,65 @@ export function listReviewFindings(store: Store, repo?: string): ReviewFindingsR
     .filter(record => !name || record.repo === name)
     .sort((a, b) => b.storedAt.localeCompare(a.storedAt))
   return rows.map(record => ({ ...record, counts: count(record) }))
+}
+
+/** 找这个合并请求在观察记录里的合并或关闭时间；没有就返回 undefined。 */
+export function closedAtOf(store: Store, repo: string, pr: number): string | undefined {
+  const name = repo.trim().toLowerCase()
+  const candidates = [
+    `https://gitcode.com/${name}/merge_requests/${pr}`,
+    `https://github.com/${name}/pull/${pr}`,
+  ]
+  for (const row of store.db.prepare('SELECT value FROM kv WHERE key GLOB ?').all(KV.review.pulls.prefix + '*')) {
+    const value = JSON.parse(String(row.value)) as { url?: string; state?: string; closedAt?: string }
+    if (!value.url || !candidates.some(candidate => candidate.toLowerCase() === value.url!.toLowerCase())) continue
+    if (value.closedAt && (value.state === 'merged' || value.state === 'closed')) return value.closedAt
+  }
+  return undefined
+}
+
+export interface SaveOutcomeInput {
+  repo: string
+  pr: number
+  head: string
+  metric: OutcomeMetric
+  happened: boolean
+  note?: string
+  by: string
+  /** 合并或关闭的时刻；由调用方查好，便于把窗口判定留在同一处。 */
+  closedAt: string
+  now?: number
+}
+
+/**
+ * 追加一条结果回看记录。
+ * @throws 当窗口未满时抛出，消息里写明这一项要等到哪一天
+ */
+export function saveReviewOutcome(store: Store, input: SaveOutcomeInput): { revision: number; observation: OutcomeObservation } {
+  const now = input.now ?? Date.now()
+  if (!outcomeWindowOpen(input.metric, input.closedAt, now)) {
+    const earliest = earliestOutcomeAt(input.metric, input.closedAt)
+    throw new Error(`这一项的回看窗口未满，最早可在 ${earliest?.slice(0, 10) ?? '合并后'} 录入`)
+  }
+  const key = reviewFindingsKey(input.repo, input.pr, input.head)
+  return store.atomic(() => {
+    const record = store.get(key)
+    if (!record) throw new Error('没有这次评审的记录，请刷新页面')
+    const observation: OutcomeObservation = {
+      metric: input.metric,
+      happened: input.happened,
+      at: new Date(now).toISOString(),
+      by: input.by,
+      ...(input.note ? { note: input.note } : {}),
+    }
+    const next: ReviewFindingRecord = {
+      ...record,
+      outcomes: [...(record.outcomes ?? []), observation],
+      revision: record.revision + 1,
+    }
+    store.set(key, next)
+    return { revision: next.revision, observation }
+  })
 }
 
 /** 写入一次追问采集结果，覆盖旧的计数并抬高修订号。 */

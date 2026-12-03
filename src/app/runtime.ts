@@ -51,7 +51,7 @@ import { executorTools, type ExecutorToolsHost } from './tools/executor.ts'
 import { PrWorkflow } from './pr-workflow.ts'
 import { reviewCandidate, modelCall } from './pr-reviewer.ts'
 import { pullOf } from '../sources/github-pull.ts'
-import { githubRepository } from '../sources/github-trigger.ts'
+import { githubAddress, githubRepository } from '../sources/github-trigger.ts'
 import { saveReviewFindings } from './views/review-findings.ts'
 import { PipelineClient } from './tools/pipeline.ts'
 import { ImagesClient } from './tools/images.ts'
@@ -204,7 +204,7 @@ export class Runtime extends Service implements SourceHost {
           const trigger = source.triggers.get(ticket.origin.triggerId)
           const url = this.reviews.get(ticket.id)?.url ?? trigger?.channel?.address.url ?? trigger?.url ?? ''
           const repository = githubRepository(url)
-          const pr = pullOf(ticket)
+          const pr = pullOf(ticket) ?? (repository ? githubAddress(url, repository)?.number : undefined)
           if (!repository || !pr) throw new Error('这次评审找不到对应的仓库与合并请求；先把工单绑定到一个 PR，再提交评审结果。')
           return saveReviewFindings(store, { repo: repository, pr, ticketId: ticket.id, payload })
         } },

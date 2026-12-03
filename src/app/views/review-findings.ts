@@ -7,7 +7,7 @@
 import { KV } from '../../kv.ts'
 import { canonicalBlock, fingerprintOf, MARKER, parseReviewComment } from '../../review/findings.ts'
 import { REVIEW_WINDOWS } from '../../review/metrics.ts'
-import type { FindingVerdict, ReviewFindingRecord, StoredReviewFinding } from '../../review/records.ts'
+import type { FindingVerdict, ReviewFindingRecord, ReviewFollowups, ReviewUsage, StoredReviewFinding } from '../../review/records.ts'
 import type { Store } from '../store.ts'
 
 export interface SaveReviewFindingsInput {
@@ -21,6 +21,12 @@ export interface SaveReviewFindingsInput {
   payload: unknown
   /** 合并请求的网页地址，面板用它做跳转。 */
   url?: string
+  /** 增量复审的起点提交，留给大点五，当前只存不算。 */
+  since?: string
+  /** 这次评审的成本；没有采集时不传。 */
+  usage?: ReviewUsage
+  /** 这次评审之后的追问计数；没有采集时不传。 */
+  followups?: ReviewFollowups
   now?: number
 }
 
@@ -75,6 +81,9 @@ export function saveReviewFindings(store: Store, input: SaveReviewFindingsInput)
       head: parsed.value.review.head,
       base: parsed.value.review.base,
       ...(input.url ? { url: input.url } : previous?.url ? { url: previous.url } : {}),
+      ...(input.since ?? previous?.since ? { since: input.since ?? previous!.since! } : {}),
+      ...(input.usage ? { usage: input.usage } : previous?.usage ? { usage: previous.usage } : {}),
+      ...(input.followups ? { followups: input.followups } : previous?.followups ? { followups: previous.followups } : {}),
       verdict: parsed.value.review.verdict,
       mode: parsed.value.review.mode,
       ...(parsed.value.review.round !== undefined ? { round: parsed.value.review.round } : {}),

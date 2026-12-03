@@ -128,3 +128,36 @@ it('没有记录时拒绝写入', () => {
   expect(() => saveReviewVerdict(store, { repo, pr: 9, head, fingerprint: 'x', verdict: 'confirmed', by: 'panel', revision: 1 }))
     .toThrow(/没有这次评审的记录/)
 })
+
+it('不传预留字段时记录形状与旧版一致，不出现空对象', () => {
+  const saved = saveReviewFindings(store, { repo, pr: 53, payload: payload([finding]) })
+  expect(saved.findings).toBe(1)
+  const [row] = readReviewFindings(store, repo, 53)
+  expect(row && 'since' in row).toBe(false)
+  expect(row && 'usage' in row).toBe(false)
+  expect(row && 'followups' in row).toBe(false)
+})
+
+it('预留字段可写入，且之后的提交不会再带上时保留旧值', () => {
+  saveReviewFindings(store, { repo, pr: 53, payload: payload([finding]),
+    since: 'aaaaaaaabbbbbbbb', usage: { sessions: 3, durationMs: 90_000 }, followups: { total: 2, clarification: 1, challenge: 1, addition: 0 } })
+  let [row] = readReviewFindings(store, repo, 53)
+  expect(row?.since).toBe('aaaaaaaabbbbbbbb')
+  expect(row?.usage).toMatchObject({ sessions: 3, durationMs: 90_000 })
+  expect(row?.followups).toMatchObject({ total: 2, challenge: 1 })
+  saveReviewFindings(store, { repo, pr: 53, payload: payload([finding]) })
+  ;[row] = readReviewFindings(store, repo, 53)
+  expect(row?.since).toBe('aaaaaaaabbbbbbbb')
+  expect(row?.usage?.sessions).toBe(3)
+  expect(row?.followups?.total).toBe(2)
+})
+
+it('判决接口的判定人可传入，写了谁就记谁', () => {
+  const saved = saveReviewFindings(store, { repo, pr: 53, payload: payload([finding]) })
+  const [row] = listReviewFindings(store, repo)
+  saveReviewVerdict(store, { repo, pr: 53, head, fingerprint: row!.findings[0]!.fingerprint,
+    verdict: 'confirmed', by: 'alice', note: '看过上游源码', revision: saved.revision })
+  const [after] = listReviewFindings(store, repo)
+  expect(after?.findings[0]?.verdictBy).toBe('alice')
+  expect(after?.findings[0]?.history?.[0]?.by).toBe('alice')
+})

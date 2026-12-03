@@ -308,6 +308,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/review/records.ts` | The stored shape of one review: repository, pull request, head and base, verdict, rounds, checks, gaps, and findings that each carry a fingerprint |
 | `src/review/metrics.ts` | The review metrics every surface shares: acceptance and coverage from judged findings, the pending and deferred counts, follow-up rates over collected reviews, and the outcome metrics still uncollected with their windows and minimum samples |
 | `src/review/followups.ts` | Follow-up questions after a review comment: a keyword classifier into clarification, challenge and addition, and a counter that keeps only human comments newer than the review and skips the agent's own |
+| `src/review/outcomes.ts` | The outcome metrics a person records after merging: the window of each (7, 14 and 30 days), when it opens, and the latest observation per metric |
 | `src/app/review-followups.ts` | Reads one pull request's conversation comments through the Source and returns the counted follow-ups, so the counting can be tested without a store |
 | `src/app/review-usage.ts` | The cost of one review, from what the ticket really holds: one Executor session and the time from the assignment's start to the result; nothing is invented when a value is missing |
 | `src/app/views/review-findings.ts` | Stores a worker's review result under the ticket's repository, pull request and head; merges findings by fingerprint so a resubmission raises the revision instead of duplicating rows, and returns the canonical block to paste into the comment |
@@ -449,6 +450,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/review-metrics.spec.ts` | The shared review metrics: the acceptance denominator leaving out pending and deferred, coverage, empty samples reading as no conclusion rather than zero, and the uncollected outcome metrics with their windows |
 | `tests/review-followups.spec.ts` | Follow-up counting: the keyword classes, the time and author filters, the empty result, and metrics that stop listing follow-ups and cost once collected |
 | `tests/review-usage.spec.ts` | Review cost: no assignment means no cost, one session plus the elapsed time, a future start never going negative, and the aggregates leaving tokens unknown when absent |
+| `tests/review-outcomes.spec.ts` | Outcome review: the per-metric windows, a refused entry naming the earliest day, recording once the window opens, and conclusions that stay insufficient below the minimum sample |
 | `tests/github-pr-verify.spec.ts` | Automatic PR verification: the first-round baseline, submission bodies and exclusions, reservation and unavailability handling, retries, result comments (success, failure, still-running, missing), aborts and restart re-attach, and the polling-round integration |
 | `tests/commands.spec.ts` | CLI calls as the deployment's accounts, the Channels' answers, and repository-scoped GitHub calls |
 | `tests/gitcode-cli.spec.ts` | `scripts/gitcode-gh`: API normalization, notification-free list aggregation, PR operations and local credentials |

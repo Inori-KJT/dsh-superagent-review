@@ -5,6 +5,7 @@
  * 结果类指标（复提、回归、回滚、事故、追问、成本）需要事后窗口与人工处置，当前标为未采集。
  */
 import type { ReviewFollowups, ReviewUsage, StoredReviewFinding } from './records.ts'
+import { OUTCOME_METRICS, latestOutcome, type OutcomeMetric, type OutcomeObservation } from './outcomes.ts'
 
 /** 采集口径。改这里等于改预注册，必须同步页面说明。 */
 export const REVIEW_WINDOWS = {
@@ -53,7 +54,17 @@ export interface ReviewFindingMetrics {
   followups: FollowupMetrics
   /** 成本：只记会话数与耗时；token 宿主不给就为 null。 */
   cost: CostMetrics
+  /** 四项结果指标的人工回看汇总。 */
+  outcomes: Record<OutcomeMetric, OutcomeMetricMetrics>
   uncollected: Uncollected[]
+}
+
+/** 一项结果指标的样本与结论；样本不足时 conclusion 为 insufficient。 */
+export interface OutcomeMetricMetrics {
+  observations: number
+  hits: number
+  conclusion: 'no-data' | 'insufficient' | 'rate'
+  rate: number | null
 }
 
 /** 成本聚合：只在记过账的评审上算，没记账的不进分母。 */
@@ -93,7 +104,7 @@ const severityOf = (finding: StoredReviewFinding): Severity =>
  * 由已入库的发现算出过程指标。
  * @param rows 每次评审一条记录
  */
-export function reviewFindingMetrics(rows: ReadonlyArray<{ findings: readonly StoredReviewFinding[]; followups?: ReviewFollowups; usage?: ReviewUsage }>): ReviewFindingMetrics {
+export function reviewFindingMetrics(rows: ReadonlyArray<{ findings: readonly StoredReviewFinding[]; followups?: ReviewFollowups; usage?: ReviewUsage; outcomes?: readonly OutcomeObservation[] }>): ReviewFindingMetrics {
   const findings = rows.flatMap(row => row.findings)
   const bySeverity: Record<Severity, number> = { blocker: 0, major: 0, minor: 0, nit: 0 }
   const count = { pending: 0, deferred: 0, confirmed: 0, incorrect: 0, intentional: 0, preexisting: 0 }
@@ -105,12 +116,17 @@ export function reviewFindingMetrics(rows: ReadonlyArray<{ findings: readonly St
   const dispositions = count.confirmed + count.incorrect + count.intentional + count.preexisting
   const followups = followupMetrics(rows)
   const cost = costMetrics(rows)
+  const outcomes = outcomeMetrics(rows)
   const uncollected: Uncollected[] = [
     { key: 'recurrence', windowDays: REVIEW_WINDOWS.regressionDays, minimum: REVIEW_WINDOWS.minDispositions },
     { key: 'regression', windowDays: REVIEW_WINDOWS.regressionDays, minimum: REVIEW_WINDOWS.minDispositions },
     { key: 'rollback', windowDays: REVIEW_WINDOWS.rollbackDays, minimum: REVIEW_WINDOWS.minDispositions },
     { key: 'incident', windowDays: REVIEW_WINDOWS.incidentDays, minimum: REVIEW_WINDOWS.minDispositions },
   ]
+  // 有回看记录的项算已采集，不再列进未采集清单；样本够不够另由 outcomes 的结论表达。
+  for (let index = uncollected.length - 1; index >= 0; index -= 1) {
+    if (outcomes[uncollected[index]!.key as OutcomeMetric].observations > 0) uncollected.splice(index, 1)
+  }
   // 采集到就不再列入未采集；取不到就留着，不拿估计值补。
   if (followups.collectedReviews === 0) {
     uncollected.push({ key: 'followups', windowDays: REVIEW_WINDOWS.followupDays, minimum: REVIEW_WINDOWS.minDispositions })
@@ -134,6 +150,7 @@ export function reviewFindingMetrics(rows: ReadonlyArray<{ findings: readonly St
     findingsPerReview: rows.length ? findings.length / rows.length : null,
     followups,
     cost,
+    outcomes,
     uncollected,
   }
 }
@@ -177,4 +194,24 @@ function costMetrics(rows: ReadonlyArray<{ usage?: ReviewUsage }>): CostMetrics 
     tokensCollected: tokens.length,
     meanTokens: tokens.length ? tokens.reduce((a, b) => a + b, 0) / tokens.length : null,
   }
+}
+
+/** 四项结果指标：一件发现之后是否再被提出、是否回归、是否回滚、是否出事。 */
+function outcomeMetrics(rows: ReadonlyArray<{ outcomes?: readonly OutcomeObservation[] }>): Record<OutcomeMetric, OutcomeMetricMetrics> {
+  const result = {} as Record<OutcomeMetric, OutcomeMetricMetrics>
+  for (const metric of OUTCOME_METRICS) {
+    const observations = rows
+      .map(row => latestOutcome(row.outcomes, metric))
+      .filter((item): item is OutcomeObservation => item !== undefined)
+    const hits = observations.filter(item => item.happened).length
+    const conclusion: OutcomeMetricMetrics['conclusion'] = observations.length === 0 ? 'no-data'
+      : observations.length < REVIEW_WINDOWS.minDispositions ? 'insufficient' : 'rate'
+    result[metric] = {
+      observations: observations.length,
+      hits,
+      conclusion,
+      rate: conclusion === 'rate' ? hits / observations.length : null,
+    }
+  }
+  return result
 }

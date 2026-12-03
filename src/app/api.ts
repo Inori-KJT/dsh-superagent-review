@@ -36,6 +36,9 @@ export interface Api {
   'GET review-findings': { query?: { repo?: string }; response: import('./views/review-findings.ts').ReviewFindingsRow[] }
   'POST review-findings/followups': { body: { repo: string; pr: number; head: string }
     response: { revision: number; followups: import('../review/records.ts').ReviewFollowups } }
+  'POST review-findings/outcome': { body: { repo: string; pr: number; head: string
+    metric: import('../review/outcomes.ts').OutcomeMetric; happened: boolean; note?: string }
+    response: { revision: number; observation: import('../review/outcomes.ts').OutcomeObservation } }
   'PUT review-findings/verdict': { body: { repo: string; pr: number; head: string; fingerprint: string
     verdict: import('../review/records.ts').FindingVerdict; note?: string; by?: string; revision: number }; response: { revision: number } }
   'PUT review-operations/replay': { body: import('../review-operations.ts').ReplayResult; response: { revision: number } }

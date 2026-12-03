@@ -23,7 +23,7 @@ import type { LinkTarget, ViewHost } from './views/records.ts'
 import type { Variable } from './execution-environment.ts'
 import { policyHistory } from './settings-history.ts'
 import { reviewRows, saveReviewReplay, saveReviewSample } from './views/review.ts'
-import { listReviewFindings, readReviewFindings, reviewPendingSummary, saveReviewFollowups, saveReviewVerdict } from './views/review-findings.ts'
+import { closedAtOf, listReviewFindings, readReviewFindings, reviewPendingSummary, saveReviewFollowups, saveReviewOutcome, saveReviewVerdict } from './views/review-findings.ts'
 import { readReviewFollowups } from './review-followups.ts'
 import { overview } from './views/overview.ts'
 import { settingsView } from './views/settings.ts'
@@ -177,6 +177,15 @@ const ReviewFollowupsRequest = z.object({
   pr: z.number().int().positive(),
   head: z.string().trim().min(7).max(64),
 }).strict()
+/** 面板补录一条结果回看时提交的形状。 */
+const ReviewOutcomeRequest = z.object({
+  repo: z.string().trim().min(1).max(200),
+  pr: z.number().int().positive(),
+  head: z.string().trim().min(7).max(64),
+  metric: z.enum(['recurrence', 'regression', 'rollback', 'incident']),
+  happened: z.boolean(),
+  note: z.string().trim().max(1000).optional(),
+}).strict()
 /** 面板给一条发现下判决时提交的形状；revision 用来拒绝过期的写入。 */
 const ReviewVerdictRequest = z.object({
   repo: z.string().trim().min(1).max(200),
@@ -203,7 +212,12 @@ function routes(runtime: HttpHost): Routes {
     },
     'GET review-operations': () => reviewRows(store),
     'GET review-findings': ({ query }) => listReviewFindings(store, typeof query.repo === 'string' && query.repo ? query.repo : undefined),
-    'POST review-findings/followups': async ({ body }) => {
+    'POST review-findings/outcome': async ({ body }) => {
+      const request = ReviewOutcomeRequest.parse(await body())
+      const closedAt = closedAtOf(store, request.repo, request.pr)
+      if (!closedAt) throw new RouteError(400, '这个请求还没有合并或关闭，结果指标要等合并后回看')
+      return saveReviewOutcome(store, { ...request, closedAt, by: 'panel' })
+    },    'POST review-findings/followups': async ({ body }) => {
       const request = ReviewFollowupsRequest.parse(await body())
       const source = runtime.context?.({ kind: 'github', health: ['github'] })
       if (!source) throw new RouteError(400, '追问采集需要已配置的仓库来源')

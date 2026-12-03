@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReviewFindingsRow } from '../app/views/review-findings.ts'
 import { REVIEW_WINDOWS, reviewFindingMetrics } from '../review/metrics.ts'
 import type { FindingVerdict, StoredReviewFinding, VerdictChange } from '../review/records.ts'
+import { OUTCOME_METRICS, latestOutcome, type OutcomeMetric } from '../review/outcomes.ts'
 import { usePoll } from './api.ts'
 import { Button, Icon, Pill, SegmentedControl, Tag, type TagTone } from './controls.tsx'
 import { usePanel, usePanelData } from './provider.tsx'
@@ -248,6 +249,7 @@ function ReviewHead({ row, onCollected }: { row: ReviewFindingsRow; onCollected:
             <Button variant="ghost" size="sm" onClick={() => setClosing(false)}>{t('reviewFindings.cancel')}</Button>
           </span>
         ) : <Button variant="ghost" size="sm" onClick={() => setClosing(true)}>{t('reviewFindings.endTicket')}</Button>) : null}
+        <OutcomeEntry row={row} onSaved={onCollected} />
         <Button variant="ghost" size="sm" onClick={() => setMetaOpen(!metaOpen)}>
           {t('reviewFindings.checks', { count: String(row.checks.length + row.gaps.length) })}
         </Button>
@@ -330,6 +332,17 @@ function MetricsBlock({ rows }: { rows: ReviewFindingsRow[] }) {
         rollback: String(REVIEW_WINDOWS.rollbackDays), minimum: String(REVIEW_WINDOWS.minDispositions),
         cost: String(REVIEW_WINDOWS.minCostRuns), hours: String(REVIEW_WINDOWS.pendingHours),
       })}</p>
+      <div className="dt-rf-outcome-summary">
+        {OUTCOME_METRICS.map(metric => (
+          <span key={metric}>
+            {t(`reviewFindings.outcome.${metric}` as 'reviewFindings.outcome.recurrence')}：
+            {values.outcomes[metric].conclusion === 'no-data' ? t('reviewFindings.outcomeNone')
+              : values.outcomes[metric].conclusion === 'insufficient'
+                ? t('reviewFindings.outcomeInsufficient', { count: String(values.outcomes[metric].observations), minimum: String(REVIEW_WINDOWS.minDispositions) })
+                : t('reviewFindings.outcomeRate', { hits: String(values.outcomes[metric].hits), observations: String(values.outcomes[metric].observations) })}
+          </span>
+        ))}
+      </div>
       <table className="dt-rf-uncollected">
         <thead>
           <tr>
@@ -494,5 +507,53 @@ export function ReviewFindings() {
           </section>
         ))}
     </Section>
+  )
+}
+
+/** 合并之后的结果回看：四项各自记一次发生与否，窗口未满时服务端会拒绝并说明最早日期。 */
+function OutcomeEntry({ row, onSaved }: { row: ReviewFindingsRow; onSaved: () => Promise<void> }) {
+  const { t, call, notify } = usePanel()
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState('')
+  const record = (metric: OutcomeMetric, happened: boolean) => {
+    setBusy(metric)
+    void (async () => {
+      try {
+        await call('POST review-findings/outcome', { body: { repo: row.repo, pr: row.pr, head: row.head, metric, happened } })
+        notify(t('reviewFindings.outcomeSaved'))
+        await onSaved()
+      } catch (failure) {
+        notify(failure instanceof Error ? failure.message : String(failure))
+      } finally {
+        setBusy('')
+      }
+    })()
+  }
+  const latest = (metric: OutcomeMetric) => latestOutcome(row.outcomes, metric)
+  return (
+    <div className="dt-rf-outcomes">
+      <button type="button" className="dt-rf-link" onClick={() => setOpen(!open)}>
+        {t(open ? 'reviewFindings.collapse' : 'reviewFindings.outcomes')}
+      </button>
+      {open ? (
+        <table className="dt-rf-outcome-table">
+          <tbody>
+            {OUTCOME_METRICS.map(metric => {
+              const current = latest(metric)
+              return (
+                <tr key={metric}>
+                  <td>{t(`reviewFindings.outcome.${metric}` as 'reviewFindings.outcome.recurrence')}</td>
+                  <td>{current ? `${current.happened ? t('reviewFindings.outcomeHappened') : t('reviewFindings.outcomeNot')} · ${current.at.slice(5, 16).replace('T', ' ')}` : t('reviewFindings.outcomeNone')}</td>
+                  <td>
+                    <Pill active={false} onClick={() => { if (!busy) record(metric, true) }}>{t('reviewFindings.outcomeHappened')}</Pill>
+                    <Pill active={false} onClick={() => { if (!busy) record(metric, false) }}>{t('reviewFindings.outcomeNot')}</Pill>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      ) : null}
+    </div>
   )
 }

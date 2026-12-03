@@ -6,6 +6,7 @@
  */
 import { KV } from '../../kv.ts'
 import { canonicalBlock, fingerprintOf, MARKER, parseReviewComment } from '../../review/findings.ts'
+import { REVIEW_WINDOWS } from '../../review/metrics.ts'
 import type { FindingVerdict, ReviewFindingRecord, StoredReviewFinding } from '../../review/records.ts'
 import type { Store } from '../store.ts'
 
@@ -137,6 +138,54 @@ export function listReviewFindings(store: Store, repo?: string): ReviewFindingsR
     .filter(record => !name || record.repo === name)
     .sort((a, b) => b.storedAt.localeCompare(a.storedAt))
   return rows.map(record => ({ ...record, counts: count(record) }))
+}
+
+/** 待判提醒：只看没有判定的发现；暂缓算已判，不催。 */
+export interface ReviewPendingSummary {
+  /** 没有判定的发现条数。 */
+  pending: number
+  /** 已判为暂缓的发现条数，提示里说明不催。 */
+  deferred: number
+  /** 其中超过阈值仍未判的条数。 */
+  overdue: number
+  /** 最早一条未判发现所属评审的入库时间。 */
+  oldestAt?: string
+  /** 当前阈值，小时。 */
+  thresholdHours: number
+}
+
+/**
+ * 汇总需要人处理的评审发现。
+ * @param now 当前毫秒时间，便于测试注入
+ */
+export function reviewPendingSummary(store: Store, now = Date.now()): ReviewPendingSummary {
+  const rows = store.db
+    .prepare('SELECT value FROM kv WHERE key GLOB ?')
+    .all(KV.review.findings.prefix + '*')
+    .map(row => JSON.parse(String(row.value)) as ReviewFindingRecord)
+  const thresholdMs = REVIEW_WINDOWS.pendingHours * 3_600_000
+  let pending = 0
+  let deferred = 0
+  let overdue = 0
+  let oldest: number | undefined
+  for (const row of rows) {
+    const at = Date.parse(row.storedAt)
+    for (const finding of row.findings) {
+      if (finding.verdict === 'deferred') { deferred += 1; continue }
+      if (finding.verdict !== undefined && finding.verdict !== 'pending') continue
+      pending += 1
+      if (!Number.isFinite(at)) continue
+      oldest = oldest === undefined ? at : Math.min(oldest, at)
+      if (now - at > thresholdMs) overdue += 1
+    }
+  }
+  return {
+    pending,
+    deferred,
+    overdue,
+    ...(oldest === undefined ? {} : { oldestAt: new Date(oldest).toISOString() }),
+    thresholdHours: REVIEW_WINDOWS.pendingHours,
+  }
 }
 
 export interface SaveVerdictInput {

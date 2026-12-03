@@ -87,6 +87,8 @@ type Settings = ReturnType<typeof SettingsSchema.parse>
 export interface PanelServer {
   reviewRows?: ApiResponse<'GET review-operations'>
   reviewFindings?: ApiResponse<'GET review-findings'>
+  /** 首页与评审页共用的待判汇总；缺省为没有待判。 */
+  reviewPending?: StateView['reviewPending']
   joined?: Record<string, string>; joining?: Record<string, string>
   joinError?: string
   settings: Settings; revisions: Record<string, number>
@@ -176,6 +178,7 @@ function sourceStatuses(): SourceStatusRow[] {
 const stateView = (): StateView => ({
   setup: server.setup, load: { running: server.setup.problem ? 0 : 2, queued: 0, maxWorkers: server.settings.executor.maxWorkers },
   masterId: 'master', paused: server.settings.paused,
+  reviewPending: server.reviewPending ?? { pending: 0, deferred: 0, overdue: 0, thresholdHours: 6 },
   // The panel does not read health; the service script does.
   health: {},
 })

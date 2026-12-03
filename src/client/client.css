@@ -564,3 +564,16 @@ a.dt-btn, a.dt-btn:hover { text-decoration: none; }
 .dt-rf-history-note { color: var(--dsw-alias-label-secondary); }
 .dt-rf-history-toggle { margin-left: auto; }
 .dt-rf-confirm { display: inline-flex; align-items: center; gap: 6px; }
+
+/* Pending-verdict reminder and the process metrics block. */
+.dt-rf-due { margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; border-left: 3px solid var(--dsw-alias-state-warn-primary); background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 8%, transparent); color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.6; }
+.dt-rf-metrics { margin-bottom: 14px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: 10px; padding: 10px 14px; background: var(--dsw-alias-bg-layer-1); }
+.dt-rf-metrics > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--dsw-alias-label-primary); }
+.dt-rf-metric-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px 16px; margin: 12px 0; }
+.dt-rf-metric-grid div { display: flex; flex-direction: column; gap: 2px; }
+.dt-rf-metric-grid b { font-size: 18px; font-weight: 600; color: var(--dsw-alias-label-primary); font-variant-numeric: tabular-nums; }
+.dt-rf-metric-grid span { font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.dt-rf-metric-grid small { font-size: 11px; color: var(--dsw-alias-label-tertiary); }
+.dt-rf-uncollected { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 4px; }
+.dt-rf-uncollected th, .dt-rf-uncollected td { text-align: left; padding: 4px 8px; border-bottom: 0.5px solid var(--dsw-alias-border-l4); color: var(--dsw-alias-label-secondary); }
+.dt-rf-uncollected th { color: var(--dsw-alias-label-tertiary); font-weight: 500; }

@@ -71,8 +71,7 @@ it('已判的卡片不再显示选项，改为已提交时长、撤销与改判�
   expect(text()).toContain('按上游源码复核成立')
 })
 
-it('严重度与判定分两行筛选，筛不到时说明原因', async () => {
-  server.reviewFindings = [open]
+it('严重度与判定分两行筛选，筛不到时说明原因', async () => {  server.reviewFindings = [open]
   await mount()
   await click(tab(zh['tab.review']))
   await settle()
@@ -82,4 +81,27 @@ it('严重度与判定分两行筛选，筛不到时说明原因', async () => {
   await settle()
   expect(all('.dt-rf-card')).toHaveLength(0)
   expect(text()).toContain(zh['reviewFindings.noMatch'])
+})
+
+it('首页顶部提示超过六小时未判的发现，并说明暂缓的不催', async () => {
+  server.reviewPending = { pending: 2, deferred: 1, overdue: 1, oldestAt: '2026-12-03T08:00:00.000Z', thresholdHours: 6 }
+  await mount()
+  expect(text()).toContain(zh['reviewDueTitle'])
+  expect(text()).toContain('超过 6 小时没有判决')
+  expect(text()).toContain('暂缓')
+  expect(all('.dt-rf-due')).toHaveLength(1)
+})
+
+it('过程指标只报已采集的量，未采集的结果指标列出窗口与最小样本', async () => {
+  server.reviewFindings = [open]
+  await mount()
+  await click(tab(zh['tab.review']))
+  await settle()
+  expect(text()).toContain(zh['reviewFindings.metrics'])
+  expect(text()).toContain(zh['reviewFindings.noData'])
+  expect(text()).toContain('0%')
+  const rows = document.querySelectorAll('.dt-rf-uncollected tbody tr')
+  expect(rows).toHaveLength(6)
+  expect(text()).toContain('30 天')
+  expect(text()).toContain('14 天')
 })

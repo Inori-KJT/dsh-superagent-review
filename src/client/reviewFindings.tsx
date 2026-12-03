@@ -6,10 +6,11 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReviewFindingsRow } from '../app/views/review-findings.ts'
+import { REVIEW_WINDOWS, reviewFindingMetrics } from '../review/metrics.ts'
 import type { FindingVerdict, StoredReviewFinding, VerdictChange } from '../review/records.ts'
 import { usePoll } from './api.ts'
 import { Button, Icon, Pill, SegmentedControl, Tag, type TagTone } from './controls.tsx'
-import { usePanel } from './provider.tsx'
+import { usePanel, usePanelData } from './provider.tsx'
 import { Section } from './widgets.tsx'
 
 const JUDGEABLE: FindingVerdict[] = ['confirmed', 'incorrect', 'intentional', 'preexisting', 'deferred']
@@ -251,8 +252,69 @@ function ReviewHead({ row }: { row: ReviewFindingsRow }) {
   )
 }
 
+/** 过程指标与未采集清单。口径写在块里，避免读者猜。 */
+function MetricsBlock({ rows }: { rows: ReviewFindingsRow[] }) {
+  const { t } = usePanel()
+  const m = useMemo(() => reviewFindingMetrics(rows), [rows])
+  const percent = (value: number | null) => value === null ? t('reviewFindings.noData') : `${Math.round(value * 100)}%`
+  const dispositions = m.confirmed + m.incorrect + m.intentional + m.preexisting
+  return (
+    <details className="dt-rf-metrics" open>
+      <summary>{t('reviewFindings.metrics')}</summary>
+      <div className="dt-rf-metric-grid">
+        <div>
+          <b>{percent(m.acceptance)}</b>
+          <span>{t('reviewFindings.acceptance')}</span>
+          <small>{t('reviewFindings.acceptanceHint', { confirmed: String(m.confirmed), dispositions: String(dispositions) })}</small>
+        </div>
+        <div>
+          <b>{percent(m.coverage)}</b>
+          <span>{t('reviewFindings.coverage')}</span>
+          <small>{t('reviewFindings.coverageHint', { judged: String(m.judged), total: String(m.findings) })}</small>
+        </div>
+        <div><b>{m.pending}</b><span>{t('reviewFindings.pendingTotal')}</span></div>
+        <div><b>{m.deferred}</b><span>{t('reviewFindings.deferredTotal')}</span></div>
+        <div>
+          <b>{m.findingsPerReview === null ? t('reviewFindings.noData') : m.findingsPerReview.toFixed(1)}</b>
+          <span>{t('reviewFindings.perReview')}</span>
+          <small>{t('reviewFindings.perReviewHint', { reviews: String(m.reviews) })}</small>
+        </div>
+        <div>
+          <b>{SEVERITIES.map(severity => `${t(`reviewFindings.${severity}` as 'reviewFindings.blocker')} ${m.bySeverity[severity]}`).join(' · ')}</b>
+          <span>{t('reviewFindings.bySeverity')}</span>
+        </div>
+      </div>
+      <p className="dt-hint">{t('reviewFindings.windowsNote', {
+        incident: String(REVIEW_WINDOWS.incidentDays), regression: String(REVIEW_WINDOWS.regressionDays),
+        rollback: String(REVIEW_WINDOWS.rollbackDays), minimum: String(REVIEW_WINDOWS.minDispositions),
+        cost: String(REVIEW_WINDOWS.minCostRuns), hours: String(REVIEW_WINDOWS.pendingHours),
+      })}</p>
+      <table className="dt-rf-uncollected">
+        <thead>
+          <tr>
+            <th>{t('reviewFindings.uncollected')}</th>
+            <th>{t('reviewFindings.window')}</th>
+            <th>{t('reviewFindings.minimum')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {m.uncollected.map(item => (
+            <tr key={item.key}>
+              <td>{t(`reviewFindings.col.${item.key}` as 'reviewFindings.col.cost')}</td>
+              <td>{item.windowDays === null ? t('reviewFindings.windowNone') : t('reviewFindings.windowDays', { days: String(item.windowDays) })}</td>
+              <td>{item.minimum}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </details>
+  )
+}
+
 export function ReviewFindings() {
   const { call, t, notify } = usePanel()
+  const { state } = usePanelData()
+  const pending = state?.reviewPending
   const { data, error, reload } = usePoll(() => call('GET review-findings'), [], 30000)
   const [saving, setSaving] = useState('')
   const [view, setView] = useState<View>('byPr')
@@ -311,6 +373,14 @@ export function ReviewFindings() {
 
   return (
     <Section title={t('reviewFindings.title')}>
+      <MetricsBlock rows={rows} />
+      {pending && pending.overdue > 0 ? (
+        <p className="dt-rf-due">
+          {t('reviewDueLine', { count: String(pending.overdue), hours: String(pending.thresholdHours),
+            oldest: pending.oldestAt ? pending.oldestAt.slice(11, 16) : '' })}
+          {pending.deferred > 0 ? ` ${t('reviewDueDeferred', { count: String(pending.deferred) })}` : ''}
+        </p>
+      ) : null}
       <div className="dt-rf-toolbar">
         <span className="dt-hint">{t('reviewFindings.summary', {
           reviews: String(rows.length), findings: String(allFindings.length), pending: String(countVerdict(PENDING)),

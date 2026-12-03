@@ -64,11 +64,13 @@ function ProblemLine({ problem, onChanged }: { problem: Problem; onChanged: () =
 
 export function OverviewPage() {
   const { t, call, navigate } = usePanel()
-  const { setup } = usePanelData()
+  const { setup, state } = usePanelData()
   const { data, error, reload } = usePoll(() => call('GET overview'), [])
   const [showAllProblems, setShowAllProblems] = useState(false)
   if (!data) return <LoadState error={error} loading />
   const visibleProblems = showAllProblems ? data.problems : data.problems.slice(0, INITIAL_PROBLEMS)
+  const pending = state?.reviewPending
+  const oldest = pending?.oldestAt ? pending.oldestAt.slice(11, 16) : ''
   const stat = (label: string, value: number | string, route?: Route) => <span className="dt-stat">
     <span className="dt-stat-label">{label}</span>
     {route ? <button type="button" className="dt-textlink dt-stat-value" aria-label={`${label} ${value}`} onClick={() => navigate(route)}>{value}</button> : <span
@@ -78,6 +80,13 @@ export function OverviewPage() {
     onClick={() => navigate(route)}>{t('details')}</button>
   return <>
     {error && <LoadState error={error} loading={false} />}
+    {pending && pending.overdue > 0 && <Section icon="review" title={t('reviewDueTitle')} count={pending.overdue}>
+      <p className="dt-rf-due">
+        {t('reviewDueLine', { count: String(pending.overdue), hours: String(pending.thresholdHours), oldest })}
+        {pending.deferred > 0 ? ` ${t('reviewDueDeferred', { count: String(pending.deferred) })}` : ''}
+      </p>
+      <Button variant="outline" size="sm" onClick={() => navigate({ page: 'review' })}>{t('reviewDueOpen')}</Button>
+    </Section>}
     <Section icon="inbox" title={t('pendingTickets')} count={data.person.length}>
       {data.person.length ? <ul className="dt-list dt-cards">{data.person.map(ticket => <TicketLine key={ticket.id} ticket={ticket} question
         onChanged={reload} />)}</ul>

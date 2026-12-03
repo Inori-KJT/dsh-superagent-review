@@ -176,6 +176,8 @@ const ReviewVerdictRequest = z.object({
   fingerprint: z.string().trim().min(1).max(64),
   verdict: z.enum(['pending', 'confirmed', 'incorrect', 'intentional', 'preexisting', 'deferred']),
   note: z.string().trim().max(1000).optional(),
+  /** 判定人；面板默认写 panel，将来宿主有登录身份时传入。 */
+  by: z.string().trim().min(1).max(200).optional(),
   revision: z.number().int().positive(),
 }).strict()
 
@@ -192,8 +194,11 @@ function routes(runtime: HttpHost): Routes {
     },
     'GET review-operations': () => reviewRows(store),
     'GET review-findings': ({ query }) => listReviewFindings(store, typeof query.repo === 'string' && query.repo ? query.repo : undefined),
-    'PUT review-findings/verdict': async ({ body }) => saveReviewVerdict(store, {
-      ...ReviewVerdictRequest.parse(await body()), by: 'panel' }),
+    'PUT review-findings/verdict': async ({ body }) => {
+      const request = ReviewVerdictRequest.parse(await body())
+      // 判定人缺省记为 panel；宿主将来接入登录身份时由面板传入。
+      return saveReviewVerdict(store, { ...request, by: request.by ?? 'panel' })
+    },
     'PUT review-operations/replay': async ({ body }) => saveReviewReplay(store, await body()),
     'PUT review-operations/sample': async ({ body }) => saveReviewSample(store, await body()),
     'GET overview': () => overview(views(runtime), runtime.health, policyVersion(store.settings()),

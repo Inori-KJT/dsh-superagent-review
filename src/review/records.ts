@@ -26,12 +26,43 @@ export interface StoredReviewFinding extends ParsedFinding {
   history?: VerdictChange[]
 }
 
+/** 一次评审的成本记账。取不到的项不写，读的一方按未采集处理。 */
+export interface ReviewUsage {
+  /** 这次评审起的 DSH 会话数。 */
+  sessions: number
+  /** 累计回合数；宿主不提供时不写。 */
+  turns?: number
+  /** 从开工到收工的毫秒数。 */
+  durationMs: number
+  /** 模型 token 用量；宿主不提供时不写。 */
+  tokens?: number
+}
+
+/** 追问：审核评论发出之后，人在同一线程里的消息。 */
+export interface ReviewFollowups {
+  total: number
+  /** 澄清事实的追问。 */
+  clarification: number
+  /** 质疑结论的追问。 */
+  challenge: number
+  /** 要求补充证据或扩大范围的追问。 */
+  addition: number
+  /** 最近一次追问的时间。 */
+  lastAt?: string
+}
+
 /** 一次评审在库里的形态：一个仓库加一个请求号加一个提交号对应一条记录。 */
 export interface ReviewFindingRecord {
   repo: string
   pr: number
   head: string
   base: string
+  /** 增量复审的起点：上一轮的 head。大点五只留字段，不参与计算，也不在页面展示。 */
+  since?: string
+  /** 成本记账；没有采集时整块缺省。 */
+  usage?: ReviewUsage
+  /** 追问计数；没有采集时整块缺省。 */
+  followups?: ReviewFollowups
   /** 合并请求的网页地址，面板用它做跳转；来源没有给出时可缺省。 */
   url?: string
   verdict: ParsedReview['review']['verdict']

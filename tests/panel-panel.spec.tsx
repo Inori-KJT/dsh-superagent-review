@@ -5,6 +5,7 @@ import { expect, it } from 'vitest'
 import { en, zh } from '../src/client/locales.ts'
 import { usePanel, mount, remount, settle, all, click, type, text, field } from './fixtures/panel.tsx'
 import { server, found } from './fixtures/panel-server.ts'
+import { parseRoute } from '../src/client/route.ts'
 
 usePanel()
 it('states why a filtered search result has no Thread instead of opening an empty one', async () => {
@@ -109,4 +110,9 @@ it('opens the review cohort, drills into its denominator and retains the tab aft
   expect(text()).toContain(en['review.empty'])
   await remount(en)
   expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('Review operations')
+})
+
+it('parses the notice deep link to the pending-only review list and drops an unknown focus', () => {
+  expect(parseRoute({ page: 'review', query: { focus: 'overdue' } })).toEqual({ page: 'review', query: { focus: 'overdue' } })
+  expect(parseRoute({ page: 'review', query: { focus: 'elsewhere' } })).toEqual({ page: 'review' })
 })

@@ -325,6 +325,22 @@ describe('feishu source', () => {
   })
 })
 describe('github source', () => {
+  it('gives one comment the same trigger id from either observation path, so a mention is not worked twice', () => {
+    const comment = { id: 206587478, body: '@agent-bot 审核一下', user: { login: 'Inori-KJT', type: 'User' }, created_at: '2026-12-03T07:50:17Z' }
+    // 仓库级评论流：链接带 #note_ 锚点，不带 PR 作者。
+    const fromStream = commentTrigger({ ...comment, html_url: 'https://gitcode.com/tokens/agentic-xds/merge_requests/53#note_206587478' },
+      { number: 53, isPr: true, replyUrl: 'https://gitcode.com/tokens/agentic-xds/merge_requests/53#note_206587478' }, 'conversation', 'agent-bot')
+    // 订阅 PR 的读取：GitCode 不给评论链接，只有会话链接，并带上 PR 作者。
+    const fromPull = commentTrigger(comment,
+      { number: 53, isPr: true, replyUrl: 'https://gitcode.com/tokens/agentic-xds/merge_requests/53', prAuthor: 'haifengli' }, 'conversation', 'agent-bot')
+    expect(fromStream.id).toBe(fromPull.id)
+    const otherComment = commentTrigger({ ...comment, id: 206587479 },
+      { number: 53, isPr: true, replyUrl: 'https://gitcode.com/tokens/agentic-xds/merge_requests/53' }, 'conversation', 'agent-bot')
+    expect(otherComment.id).not.toBe(fromStream.id)
+    const otherRepo = commentTrigger(comment,
+      { number: 53, isPr: true, replyUrl: 'https://gitcode.com/tokens/other/merge_requests/53' }, 'conversation', 'agent-bot')
+    expect(otherRepo.id).not.toBe(fromPull.id)
+  })
   it('normalizes comments and reviews into triggers with review-thread channels, and marks only GitHub Apps and machine accounts as automated', () => {
     const trigger = commentTrigger({ id: 5, body: 'nit', user: { login: 'review-bot[bot]', type: 'Bot' }, html_url: 'https://github.com/acme/widgets/pull/7#discussion_r5', updated_at: '2026-09-01T00:00:00Z' }, { number: 7, isPr: true, prAuthor: 'agent-bot' }, 'inline', 'agent-bot')
     expect(trigger).toMatchObject({ source: 'github', threads: [{ source: 'github', id: '7' }], human: false, channel: { address: { number: '7', url: 'https://github.com/acme/widgets/pull/7#discussion_r5' } }, meta: { commentId: 5, kind: 'inline', prAuthor: 'agent-bot' } })

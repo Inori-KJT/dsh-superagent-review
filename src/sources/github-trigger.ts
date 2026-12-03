@@ -75,7 +75,13 @@ const author = (user: { login: string; type?: string }, agent: string) =>
 export function commentTrigger(comment: GithubComment, ref: PullRef, kind: 'conversation' | 'inline' | 'review', agent: string): Trigger {
   const at = comment.updated_at ?? comment.submitted_at ?? comment.created_at ?? new Date().toISOString()
   const version = comment.updated_at ?? comment.submitted_at ?? ''
-  const id = key('github-comment', comment.html_url || ref.replyUrl || `github:${ref.number}`, String(comment.id), version)
+  // 同一条评论可能从两条观察路径到达：仓库级评论流给出带 #note_ 的链接，订阅 PR 的评论读取在 GitCode 上不给评论链接。
+  // 编号因此只认仓库、会话号、评论号与版本，不认链接形态；否则同一条评论会得到两个触发器，被处理两次。
+  const address = ref.replyUrl ?? ref.url ?? comment.html_url ?? ''
+  const repository = githubRepository(address)
+  const id = key('github-comment', repository
+    ? githubPage(repository, ref.number, ref.isPr, /gitcode\.com/i.test(address) ? 'gitcode' : 'github')
+    : `github:${ref.number}`, String(comment.id), version)
   return { id, source: SOURCE, threads: [{ source: SOURCE, id: String(ref.number) }], ...author(comment.user, agent), at,
     // The review gate reads signed evidence directly from the PR. It is not a new work request.
     text: kind === 'conversation' && /^\s*\/review-approve [0-9a-f]{40}(?:[0-9a-f]{24})? [0-9a-f-]{36}\s/i.test(comment.body ?? '')

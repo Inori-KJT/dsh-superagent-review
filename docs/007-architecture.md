@@ -304,6 +304,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/limits.ts` | The limits of the values a person sets, which the settings schemas check and the panel's fields offer |
 | `src/review-workflow.ts` | Durable PR candidate, round, evidence and sign-off types |
 | `src/review-operations.ts` | Review evidence types and cohort metrics with explicit denominators |
+| `src/review/findings.ts` | The structured block at the end of a review comment, parsed tolerantly: file, line, severity and title are required; detail carries what a reviewer cannot split into trigger and outcome; every downgrade is reported rather than rejected |
 | `src/kv.ts` | `KV`: every family of `kv` records with its key, its value's type and its owner, and the `Key` and `Family` types the Store and `SourceContext.state` take |
 | `src/client/external-transcript.tsx` | Visible Chat rows for persisted and live Codex / Claude Code executor notices, with expandable diagnostics |
 | `src/navigation.ts` | Opens a DeepSeek Harness Session from the panel once the host's catalog lists it |
@@ -436,6 +437,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/sources.spec.ts` | The Feishu and GitHub Sources on a `SourceContext`: translation, polls and read positions, the pull request rules, health |
 | `tests/pr-workflow.spec.ts` | Worker handoff, fix rounds, stale commits and signed release through the management runtime |
 | `tests/review-operations.spec.ts` | Persistence, replay isolation, revision conflicts and cohort arithmetic |
+| `tests/review-findings.spec.ts` | The review block parser: a missing marker, broken JSON, an invalid review envelope, severity synonyms, line coercion, changed-file checks, the last block winning, truncation and inconsistent verdicts |
 | `tests/github-pr-verify.spec.ts` | Automatic PR verification: the first-round baseline, submission bodies and exclusions, reservation and unavailability handling, retries, result comments (success, failure, still-running, missing), aborts and restart re-attach, and the polling-round integration |
 | `tests/commands.spec.ts` | CLI calls as the deployment's accounts, the Channels' answers, and repository-scoped GitHub calls |
 | `tests/gitcode-cli.spec.ts` | `scripts/gitcode-gh`: API normalization, notification-free list aggregation, PR operations and local credentials |

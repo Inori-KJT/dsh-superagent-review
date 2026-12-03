@@ -358,6 +358,7 @@ function failures(): Map<string, string> {
 
 it('collects both roles\' tools, prompts, skills and inputs', () => {
   expect([...toolsOf('worker').keys()].sort()).toEqual(['images_list', 'images_push', 'orchestrator_ack', 'orchestrator_read', 'orchestrator_report',
+    'orchestrator_review_result',
     'orchestrator_thread_follow',
     'orchestrator_thread_unrelated', 'orchestrator_trigger_handback',
     'pipeline_get', 'pipeline_list', 'pipeline_log', 'pipeline_run', 'pipeline_save', 'pipeline_status', 'pipeline_wait'])

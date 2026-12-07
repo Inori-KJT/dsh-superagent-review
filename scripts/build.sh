@@ -139,7 +139,11 @@ pack="dist/dsh-superagent-${pkgVer}.tgz"
 [ -f "$pack" ] || fail "pnpm pack 未产出 $pack"
 tar -tzf "$pack" | grep -q 'package/lib/client.js'      || fail "安装包内容校验失败：缺少 lib/client.js"
 tar -tzf "$pack" | grep -q 'package/lib/index.js'       || fail "安装包内容校验失败：缺少 lib/index.js"
-tar -tzf "$pack" | grep -q 'package/scripts/gitcode-gh' || fail "安装包内容校验失败：缺少 scripts/gitcode-gh"
+# pnpm pack 只为 bin 入口保留执行语义，检查自更新实际下载的归档。
+tar -tvf "$pack" package/scripts/gitcode-gh | awk '
+  $NF == "package/scripts/gitcode-gh" && $1 ~ /^-..x/ { executable = 1 }
+  END { exit !executable }
+' || fail "安装包内容校验失败：scripts/gitcode-gh 缺失或不可执行"
 echo "✓ 安装包就绪：$pack（$(du -h "$pack" | cut -f1)）"
 
 echo "✓ 构建阶段全部完成${RELEASE_TAG:+：$RELEASE_TAG}（发行页「产物路径」配置 dist/*.tgz 即可随发行版上传）"

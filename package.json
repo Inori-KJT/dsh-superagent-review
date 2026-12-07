@@ -8,6 +8,9 @@
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
+  "bin": {
+    "gitcode-gh": "scripts/gitcode-gh"
+  },
   "exports": {
     ".": {
       "types": "./lib/index.d.ts",

@@ -5,7 +5,7 @@
  * 因此同一次评审被提交两遍只会增加修订号，不会产生重复条目。
  */
 import { KV } from '../../kv.ts'
-import { canonicalBlock, fingerprintOf, MARKER, parseReviewComment } from '../../review/findings.ts'
+import { canonicalBlock, fingerprintOf, MARKER, parseReviewComment, type ParsedReview } from '../../review/findings.ts'
 import { REVIEW_WINDOWS } from '../../review/metrics.ts'
 import { earliestOutcomeAt, outcomeWindowOpen, type OutcomeMetric, type OutcomeObservation } from '../../review/outcomes.ts'
 import type { FindingVerdict, ReviewFindingRecord, ReviewFollowups, ReviewUsage, StoredReviewFinding } from '../../review/records.ts'
@@ -58,10 +58,18 @@ export function reviewFindingsKey(repo: string, pr: number, head: string) {
  * 收下工人提交的评审结果。
  * @throws 当提交的内容不满足最小形状（缺头部提交号、缺 base、结论取值不认识）时抛出，消息里写明原因。
  */
-export function saveReviewFindings(store: Store, input: SaveReviewFindingsInput): SavedReviewFindings {
-  const text = `${MARKER}\n\`\`\`json\n${JSON.stringify(input.payload)}\n\`\`\``
-  const parsed = parseReviewComment(text)
+/**
+ * 把工具交上来的对象解析成评审值。
+ * @throws 当缺字段或结构不对时抛出
+ */
+export function parseReviewPayload(payload: unknown): ParsedReview {
+  const parsed = parseReviewComment(`${MARKER}\n\`\`\`json\n${JSON.stringify(payload)}\n\`\`\``)
   if (!parsed.ok) throw new Error(`评审结果不合法：${parsed.message}`)
+  return parsed.value
+}
+
+export function saveReviewFindings(store: Store, input: SaveReviewFindingsInput): SavedReviewFindings {
+  const parsed = { ok: true as const, value: parseReviewPayload(input.payload) }
   const repo = input.repo.trim().toLowerCase()
   const key = reviewFindingsKey(repo, input.pr, parsed.value.review.head)
   const now = new Date(input.now ?? Date.now()).toISOString()
@@ -150,6 +158,37 @@ export function listReviewFindings(store: Store, repo?: string): ReviewFindingsR
   return rows.map(record => ({ ...record, counts: count(record) }))
 }
 
+/**
+ * 记下这一次评审发布出去的评论编号：锚点一条，每条发现一条。
+ * @param input 锚点编号与逐条发现的编号
+ */
+export function saveReviewComments(store: Store, input: {
+  repo: string
+  pr: number
+  head: string
+  anchor: string
+  findings: ReadonlyArray<{ fingerprint: string; commentId: string }>
+}): { revision: number } {
+  const key = reviewFindingsKey(input.repo, input.pr, input.head)
+  return store.atomic(() => {
+    const record = store.get(key)
+    if (!record) throw new Error('没有这次评审的记录，请刷新页面')
+    const byFingerprint = new Map(input.findings.map(entry => [entry.fingerprint, entry.commentId]))
+    const next: ReviewFindingRecord = {
+      ...record,
+      findings: record.findings.map(finding => byFingerprint.has(finding.fingerprint)
+        ? { ...finding, commentId: byFingerprint.get(finding.fingerprint)! }
+        : finding),
+      review: { commentId: input.anchor, state: record.review?.state ?? 'pending',
+        observedAt: record.review?.observedAt ?? new Date().toISOString(), events: record.review?.events ?? [] },
+      revision: record.revision + 1,
+    }
+    store.set(key, next)
+    return { revision: next.revision }
+  })
+}
+/**
+ * 记下这一次评审发布出去的评论编号：锚点一条，每条发现一条。
 /** 找这个合并请求在观察记录里的合并或关闭时间；没有就返回 undefined。 */
 export function closedAtOf(store: Store, repo: string, pr: number): string | undefined {
   const name = repo.trim().toLowerCase()

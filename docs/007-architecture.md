@@ -309,11 +309,13 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/review/metrics.ts` | The review metrics every surface shares: acceptance and coverage from judged findings, the pending and deferred counts, follow-up rates over collected reviews, and the outcome metrics still uncollected with their windows and minimum samples |
 | `src/review/followups.ts` | Follow-up questions after a review comment: a keyword classifier into clarification, challenge and addition, and a counter that keeps only human comments newer than the review and skips the agent's own |
 | `src/review/reactions.ts` | The three reaction states: what a like or a dislike means, how the ObjectId of a reaction yields its time, how two snapshots yield additions and cancellations, and which state wins when both are present |
+| `src/review/posting.ts` | The publish format: an anchor comment carrying the index, the checks and the gaps, plus one inline comment per finding with its short number, trigger, outcome and marker |
 | `src/review/outcomes.ts` | The outcome metrics a person records after merging: the window of each (7, 14 and 30 days), when it opens, and the latest observation per metric |
 | `src/review/thread.ts` | The round-to-round difference of one pull request: which findings appeared and which stopped appearing, compared by fingerprint rather than text |
 | `src/review/report.ts` | The one-page review report: the same metrics the panel shows, the outcome windows, what is still uncollected, and one line per pull request |
 | `src/app/review-followups.ts` | Reads one pull request's conversation comments through the Source and returns the counted follow-ups, so the counting can be tested without a store |
 | `src/app/review-reactions.ts` | Reading reactions through the Source: finding the anchor comment of a review by its block marker and reading the reactions of one comment |
+| `src/app/review-posting.ts` | Publishing through the Source CLI: the anchor conversation comment, and inline comments written with commit, path and position, which is the shape GitCode turns into a diff comment |
 | `src/app/views/review-reactions.ts` | Writing reactions down: the anchor comment id, the three states with their observation history, the snapshot used for diffing, and the stance frozen at merge |
 | `src/app/reactions-sync.ts` | Syncing one record or the newest few: find the anchor, read the reactions, write the state, and keep one failure from stopping the others |
 | `src/app/review-usage.ts` | The cost of one review, from what the ticket really holds: one Executor session and the time from the assignment's start to the result; nothing is invented when a value is missing |
@@ -456,6 +458,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/review-metrics.spec.ts` | The shared review metrics: the acceptance denominator leaving out pending and deferred, coverage, empty samples reading as no conclusion rather than zero, and the uncollected outcome metrics with their windows |
 | `tests/review-followups.spec.ts` | Follow-up counting: the keyword classes, the time and author filters, the empty result, and metrics that stop listing follow-ups and cost once collected |
 | `tests/review-reactions.spec.ts` | Reaction parsing and state: ObjectId times, dropped malformed items, the later of a like and a dislike winning, snapshot diffs, and the accumulator keeping cancellations |
+| `tests/review-posting.spec.ts` | The two comment bodies: the short number and Chinese severity in an inline comment, the fallback to detail, the anchor index with checks and gaps, and the custom summary placed first |
 | `tests/review-reaction-sync.spec.ts` | Reaction sync against the store: the refusal without an anchor, the accepted state with its event, idempotent repeats, the merged stance frozen while the current one moves on, and per-finding reactions kept apart from the batch |
 | `tests/review-usage.spec.ts` | Review cost: no assignment means no cost, one session plus the elapsed time, a future start never going negative, and the aggregates leaving tokens unknown when absent |
 | `tests/review-outcomes.spec.ts` | Outcome review: the per-metric windows, a refused entry naming the earliest day, recording once the window opens, and conclusions that stay insufficient below the minimum sample |

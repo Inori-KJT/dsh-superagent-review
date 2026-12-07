@@ -25,11 +25,11 @@ export const reviewResultSchema = z.looseObject({
   review: z.looseObject({
     head: z.string().trim().min(7).max(64).describe('Head commit SHA.'),
     base: z.string().trim().min(7).max(64).describe('Base commit SHA.'),
-    verdict: z.enum(['needs_fix', 'approve', 'needs_human']).describe('needs_fix with any blocker or major.'),
+    verdict: z.enum(['needs_fix', 'approve', 'needs_human']),
     mode: z.enum(['full', 'incremental']).optional(),
     round: z.number().int().min(1).max(99).optional(),
-    checks: z.array(z.string()).optional().describe('Commands run and their results.'),
-    gaps: z.array(z.string()).optional().describe('What could not be verified.'),
+    checks: z.array(z.string()).optional().describe('Commands run.'),
+    gaps: z.array(z.string()).optional().describe('Unverified items.'),
   }),
   findings: z.array(z.looseObject({
     file: z.string().trim().min(1),
@@ -39,7 +39,7 @@ export const reviewResultSchema = z.looseObject({
     category: z.string().optional(),
     trigger: z.string().optional(),
     outcome: z.string().optional(),
-    detail: z.string().optional().describe('Plain words when trigger and outcome cannot be split.'),
+    detail: z.string().optional(),
     evidence: z.string().optional(),
     introducedByChange: z.string().optional(),
     confidence: z.string().optional(),
@@ -48,7 +48,7 @@ export const reviewResultSchema = z.looseObject({
 
 /** 评审结果入库的入口：校验、按指纹去重、写库，并返回贴回评论的标准结构块。 */
 export interface ReviewFindingsHost {
-  save(ticket: Ticket, payload: unknown): import('../views/review-findings.ts').SavedReviewFindings
+  save(ticket: Ticket, payload: unknown): import('../views/review-findings.ts').SavedReviewFindings | Promise<import('../views/review-findings.ts').SavedReviewFindings>
 }
 
 export interface ExecutorToolsHost {
@@ -104,9 +104,9 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
     })] : []),
     ...(host.reviewFindings ? [tool({
       name: 'orchestrator_review_result',
-      description: 'Store this review for the ticket PR, then paste the returned block into the comment.',
+      description: 'Store this review for the ticket PR and publish the comments yourself (anchor plus one inline comment per finding); do not post a separate comment. Pass summary with your own wording if you have any.',
       schema: reviewResultSchema,
-      execute: (args: z.infer<typeof reviewResultSchema>) => Promise.resolve(host.reviewFindings!.save(ticket, args)),
+      execute: async (args: z.infer<typeof reviewResultSchema>) => host.reviewFindings!.save(ticket, args),
     })] : []),
     ...imagesTools(host.images),
     ...pipelineTools(host.pipeline, pipelineDefaults, shareRun),

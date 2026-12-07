@@ -52,7 +52,10 @@ import { PrWorkflow } from './pr-workflow.ts'
 import { reviewCandidate, modelCall } from './pr-reviewer.ts'
 import { pullOf } from '../sources/github-pull.ts'
 import { githubAddress, githubRepository } from '../sources/github-trigger.ts'
-import { saveReviewFindings } from './views/review-findings.ts'
+import { canonicalBlock } from '../review/findings.ts'
+import { anchorComment, findingComment } from '../review/posting.ts'
+import { postAnchor, postInline } from './review-posting.ts'
+import { parseReviewPayload, readReviewFindings, saveReviewComments, saveReviewFindings } from './views/review-findings.ts'
 import { reviewUsageOf } from './review-usage.ts'
 import { PipelineClient } from './tools/pipeline.ts'
 import { ImagesClient } from './tools/images.ts'
@@ -200,7 +203,7 @@ export class Runtime extends Service implements SourceHost {
             job.rounds.at(-1)?.checks.length ? job.rounds.at(-1) : undefined,modelCall(ctx,job.model,signal))
         }})
       this.toolHost = { review:this.reviews, context: ctx, engine, store, prompts, sessions, settings: this.settings, assessor, resources,
-        reviewFindings: { save: (ticket, payload) => {
+        reviewFindings: { save: async (ticket, payload) => {
           const source = runtime.context({ kind: 'github', health: ['github'] })
           const trigger = source.triggers.get(ticket.origin.triggerId)
           const url = this.reviews.get(ticket.id)?.url ?? trigger?.channel?.address.url ?? trigger?.url ?? ''
@@ -208,8 +211,28 @@ export class Runtime extends Service implements SourceHost {
           const pr = pullOf(ticket) ?? (repository ? githubAddress(url, repository)?.number : undefined)
           if (!repository || !pr) throw new Error('这次评审找不到对应的仓库与合并请求；先把工单绑定到一个 PR，再提交评审结果。')
           const usage = reviewUsageOf(ticket)
-          return saveReviewFindings(store, { repo: repository, pr, ticketId: ticket.id, payload,
+          const saved = saveReviewFindings(store, { repo: repository, pr, ticketId: ticket.id, payload,
             ...(url ? { url } : {}), ...(usage ? { usage } : {}) })
+          // 评论由工具发布：先发锚点，再逐条发到具体代码行，最后把编号记回记录。
+          try {
+            const value = parseReviewPayload(payload)
+            const [record] = readReviewFindings(store, repository, pr, saved.head)
+            const entries = (record?.findings ?? []).map(finding => ({ finding, fingerprint: finding.fingerprint }))
+            const summary = (payload as { summary?: string }).summary
+            const anchor = await postAnchor(source, pr, anchorComment(value, entries, {
+              ...(summary ? { summary } : {}), block: canonicalBlock(value) }))
+            const posted: Array<{ fingerprint: string; commentId: string }> = []
+            for (const [index, entry] of entries.entries()) {
+              const body = findingComment(entry.finding, index + 1, entry.fingerprint, value.review.head).body
+              const inline = await postInline(source, pr, value.review.head, entry.finding.file, entry.finding.line, body)
+              posted.push({ fingerprint: entry.fingerprint, commentId: inline.commentId })
+            }
+            saveReviewComments(store, { repo: repository, pr, head: saved.head, anchor: anchor.commentId, findings: posted })
+            return { ...saved, posted: { anchor: anchor.commentId, findings: posted.length } }
+          } catch (failure) {
+            // 记录已经入库，发布失败只回报，不让整次评审作废。
+            return { ...saved, postError: failure instanceof Error ? failure.message : String(failure) }
+          }
         } },
         get github() { return runtime.context({ kind: 'github', health: ['github'] }) },
         pipeline, images: new ImagesClient(() => store.settings()),

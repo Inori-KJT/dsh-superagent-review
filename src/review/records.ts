@@ -24,6 +24,8 @@ export interface StoredReviewFinding extends ParsedFinding {
   verdictReason?: string
   /** 每次改判都追加一条，撤销也记一条。 */
   history?: VerdictChange[]
+  /** 这条发现那条行内评论的编号。 */
+  commentId?: string
   /** 这条发现自己那条行内评论上的表态（第三个时段起有值）。 */
   reaction?: ReactionSummary
 }

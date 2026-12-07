@@ -4,6 +4,7 @@
  * 读：按结构块标记找到这次评审的锚点评论，再按评论编号读表态列表。
  * 写：行内评论由工具在保存结论时发出，字段名在这里只做一次尝试与回落。
  */
+import { z } from 'zod'
 import { MARKER, parseReviewComment } from '../review/findings.ts'
 import { parseReactionItems, type ReactionItem } from '../review/reactions.ts'
 import { CommentSchema } from '../sources/github-trigger.ts'
@@ -41,6 +42,7 @@ export async function findReviewComment(source: SourceContext, pr: number, head:
  * @param commentId 评论编号
  */
 export async function readCommentReactions(source: SourceContext, commentId: string): Promise<ReactionItem[]> {
-  const raw = await source.commands.gh<unknown>(['api', `pulls/comment/${commentId}/user_reactions`])
+  // commands.api 会补上仓库前缀，并把路径限制在配置的仓库内。
+  const raw = await source.commands.api(z.array(z.unknown()), `pulls/comment/${commentId}/user_reactions`)
   return parseReactionItems(raw)
 }

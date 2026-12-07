@@ -25,6 +25,7 @@ import { policyHistory } from './settings-history.ts'
 import { reviewRows, saveReviewReplay, saveReviewSample } from './views/review.ts'
 import { closedAtOf, listReviewFindings, readReviewFindings, reviewPendingSummary, saveReviewFollowups, saveReviewOutcome, saveReviewVerdict } from './views/review-findings.ts'
 import { readReviewFollowups } from './review-followups.ts'
+import { syncAll, syncOne } from './reactions-sync.ts'
 import { overview } from './views/overview.ts'
 import { settingsView } from './views/settings.ts'
 import { sourcesStatus, type SetupState } from './views/sources.ts'
@@ -177,6 +178,12 @@ const ReviewFollowupsRequest = z.object({
   pr: z.number().int().positive(),
   head: z.string().trim().min(7).max(64),
 }).strict()
+/** 面板要求同步表态时提交的形状；三项都缺省表示同步最近若干条。 */
+const ReviewSyncRequest = z.object({
+  repo: z.string().trim().min(1).max(200).optional(),
+  pr: z.number().int().positive().optional(),
+  head: z.string().trim().min(7).max(64).optional(),
+}).strict()
 /** 面板补录一条结果回看时提交的形状。 */
 const ReviewOutcomeRequest = z.object({
   repo: z.string().trim().min(1).max(200),
@@ -212,7 +219,17 @@ function routes(runtime: HttpHost): Routes {
     },
     'GET review-operations': () => reviewRows(store),
     'GET review-findings': ({ query }) => listReviewFindings(store, typeof query.repo === 'string' && query.repo ? query.repo : undefined),
-    'POST review-findings/outcome': async ({ body }) => {
+    'POST review-findings/reactions': async ({ body }) => {
+      const request = ReviewSyncRequest.parse(await body())
+      const source = runtime.context?.({ kind: 'github', health: ['github'] })
+      if (!source) throw new RouteError(400, '表态同步需要已配置的仓库来源')
+      if (request.repo && request.pr !== undefined && request.head) {
+        const [record] = readReviewFindings(store, request.repo, request.pr, request.head)
+        if (!record) throw new RouteError(404, '没有这次评审的记录，请刷新页面')
+        return syncOne(store, source, record)
+      }
+      return { results: await syncAll(store, source) }
+    },    'POST review-findings/outcome': async ({ body }) => {
       const request = ReviewOutcomeRequest.parse(await body())
       const closedAt = closedAtOf(store, request.repo, request.pr)
       if (!closedAt) throw new RouteError(400, '这个请求还没有合并或关闭，结果指标要等合并后回看')

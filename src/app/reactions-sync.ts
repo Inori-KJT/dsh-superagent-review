@@ -1,0 +1,63 @@
+/**
+ * 表态同步的编排：找到锚点评论、读表态、写入三态。
+ *
+ * 每条记录单独捕获错误，一条失败不影响其余，失败原因随结果一起返回给面板。
+ */
+import type { Store } from './store.ts'
+import type { ReactionState } from '../review/reactions.ts'
+import type { ReviewFindingRecord } from '../review/records.ts'
+import type { SourceContext } from '../sources/host.ts'
+import { findReviewComment, readCommentReactions } from './review-reactions.ts'
+import { closedAtOf, listReviewFindings } from './views/review-findings.ts'
+import { saveReviewComment, syncReviewReactions } from './views/review-reactions.ts'
+
+/** 一条记录的同步结果。 */
+export interface SyncOutcome {
+  repo: string
+  pr: number
+  head: string
+  state: ReactionState
+  added: number
+  removed: number
+  /** 失败原因；成功时不写。 */
+  error?: string
+}
+
+/**
+ * 同步一条评审记录的表态。
+ * @param store 存储
+ * @param source 来源上下文
+ * @param record 评审记录
+ * @param now 观察时刻，便于测试注入
+ */
+export async function syncOne(store: Store, source: SourceContext, record: ReviewFindingRecord, now = Date.now()): Promise<SyncOutcome> {
+  const base = { repo: record.repo, pr: record.pr, head: record.head }
+  let commentId = record.review?.commentId
+  if (!commentId) {
+    const found = await findReviewComment(source, record.pr, record.head)
+    if (!found) return { ...base, state: 'pending', added: 0, removed: 0, error: '没有找到这次评审的评论' }
+    saveReviewComment(store, { ...base, commentId: found.commentId, ...(found.url ? { url: found.url } : {}), now })
+    commentId = found.commentId
+  }
+  const items = await readCommentReactions(source, commentId)
+  const result = syncReviewReactions(store, { ...base, items, closedAt: closedAtOf(store, record.repo, record.pr), now })
+  return { ...base, state: result.state, added: result.added, removed: result.removed }
+}
+
+/**
+ * 同步最近若干条评审记录的表态。
+ * @param limit 最多处理多少条，避免一次轮询打太多请求
+ */
+export async function syncAll(store: Store, source: SourceContext, limit = 20, now = Date.now()): Promise<SyncOutcome[]> {
+  const rows = listReviewFindings(store).slice(0, limit)
+  const results: SyncOutcome[] = []
+  for (const row of rows) {
+    try {
+      results.push(await syncOne(store, source, row, now))
+    } catch (failure) {
+      results.push({ repo: row.repo, pr: row.pr, head: row.head, state: 'pending', added: 0, removed: 0,
+        error: failure instanceof Error ? failure.message : String(failure) })
+    }
+  }
+  return results
+}

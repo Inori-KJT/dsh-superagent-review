@@ -24,6 +24,34 @@ export interface StoredReviewFinding extends ParsedFinding {
   verdictReason?: string
   /** 每次改判都追加一条，撤销也记一条。 */
   history?: VerdictChange[]
+  /** 这条发现自己那条行内评论上的表态（第三个时段起有值）。 */
+  reaction?: ReactionSummary
+}
+
+/** 三态表态的合成结果与观察历史。 */
+export interface ReactionSummary {
+  /** 当前的合成状态。 */
+  state: import('./reactions.ts').ReactionState
+  /** 最后一次起作用的表态人。 */
+  by?: string
+  /** 由表态编号解出的时刻。 */
+  at?: string
+  /** 原始表情名，便于将来扩展。 */
+  emojiName?: string
+  /** 我们最后一次观察到它的时刻。 */
+  observedAt: string
+  /** 每次出现与消失都记一条。 */
+  events: import('./reactions.ts').ReactionEvent[]
+  /** 上一次读到的表态快照，用来算增量；不写进面板。 */
+  items?: import('./reactions.ts').ReactionItem[]
+}
+
+/** 评审锚点评论：一次评审在会话层的入口，表态挂在它上面即视为整批。 */
+export interface ReviewCommentRef extends ReactionSummary {
+  /** 锚点评论编号。 */
+  commentId: string
+  /** 锚点评论地址。 */
+  url?: string
 }
 
 /** 一次评审的成本记账。取不到的项不写，读的一方按未采集处理。 */
@@ -63,6 +91,12 @@ export interface ReviewFindingRecord {
   usage?: ReviewUsage
   /** 追问计数；没有采集时整块缺省。 */
   followups?: ReviewFollowups
+  /** 锚点评论与整批表态。 */
+  review?: ReviewCommentRef
+  /** 观察到的合并或关闭时刻。 */
+  mergedAt?: string
+  /** 合并那一刻的三态快照，之后的新表态不再改动它。 */
+  stateAtMerge?: import('./reactions.ts').ReactionState
   /** 合并之后的人工回看记录：四项结果各自是否在窗口内发生。 */
   outcomes?: import('./outcomes.ts').OutcomeObservation[]
   /** 合并请求的网页地址，面板用它做跳转；来源没有给出时可缺省。 */

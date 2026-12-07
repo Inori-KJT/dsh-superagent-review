@@ -34,6 +34,8 @@ export interface Api {
   'POST review-operations/:id/retry-pipeline': {body:{challenge:string}; response:{ok:true}}
   'GET review-operations': { response: import('../review-operations.ts').ReviewRow[] }
   'GET review-findings': { query?: { repo?: string }; response: import('./views/review-findings.ts').ReviewFindingsRow[] }
+  'POST review-findings/reactions': { body: { repo?: string; pr?: number; head?: string }
+    response: import('./reactions-sync.ts').SyncOutcome | { results: import('./reactions-sync.ts').SyncOutcome[] } }
   'POST review-findings/followups': { body: { repo: string; pr: number; head: string }
     response: { revision: number; followups: import('../review/records.ts').ReviewFollowups } }
   'POST review-findings/outcome': { body: { repo: string; pr: number; head: string

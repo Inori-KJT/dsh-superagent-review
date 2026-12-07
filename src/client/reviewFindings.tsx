@@ -22,6 +22,8 @@ type Severity = typeof SEVERITIES[number]
 type View = 'byPr' | 'byReview'
 
 const PENDING: FindingVerdict = 'pending'
+/** 三态的色调：认同为成功，不认同为危险，尚未反馈为空心。 */
+const STATE_TONE: Record<'accepted' | 'rejected' | 'pending', TagTone> = { accepted: 'success', rejected: 'danger', pending: 'outline' }
 const SEVERITY_TONE: Record<Severity, TagTone> = { blocker: 'danger', major: 'warning', minor: 'info', nit: 'outline' }
 const VERDICT_TONE: Record<FindingVerdict, TagTone> = {
   confirmed: 'success', incorrect: 'danger', intentional: 'neutral', preexisting: 'warning', deferred: 'info', pending: 'outline',
@@ -259,6 +261,11 @@ function ReviewHead({ row, onCollected }: { row: ReviewFindingsRow; onCollected:
             {t('reviewFindings.followupSummary', { total: String(row.followups.total), challenge: String(row.followups.challenge) })}
           </Tag>
         ) : <Tag tone="quiet">{t('reviewFindings.followupNone')}</Tag>}
+        <Tag tone={STATE_TONE[row.review?.state ?? 'pending']}
+          title={row.stateAtMerge ? t('reviewFindings.stateAtMerge', { state: t(`reviewFindings.state.${row.stateAtMerge}` as 'reviewFindings.state.pending') }) : undefined}>
+          {t(`reviewFindings.state.${row.review?.state ?? 'pending'}` as 'reviewFindings.state.pending')}
+          {row.review?.by ? ` · ${row.review.by} ${row.review.at ? row.review.at.slice(11, 16) : ''}` : ''}
+        </Tag>
         <Button variant="ghost" size="sm" disabled={collecting} onClick={() => { void collect() }}>
           {collecting ? t('reviewFindings.saving') : t('reviewFindings.followupRefresh')}
         </Button>
@@ -370,7 +377,11 @@ export function ReviewFindings({ focus }: { focus?: 'overdue' } = {}) {
   const { call, t, notify } = usePanel()
   const { state } = usePanelData()
   const pending = state?.reviewPending
-  const { data, error, reload } = usePoll(() => call('GET review-findings'), [], 30000)
+  const { data, error, reload } = usePoll(async () => {
+    // 先让服务端去读一次平台表态，再读记录；同步失败只影响状态，不影响列表。
+    try { await call('POST review-findings/reactions', { body: {} }) } catch { /* 忽略：下一次轮询再试 */ }
+    return call('GET review-findings')
+  }, [], 30000)
   const [saving, setSaving] = useState('')
   const [view, setView] = useState<View>('byPr')
   const [outcome, setOutcome] = useState<'all' | ReviewFindingsRow['verdict']>('all')

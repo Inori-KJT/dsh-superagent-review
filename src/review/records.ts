@@ -26,6 +26,8 @@ export interface StoredReviewFinding extends ParsedFinding {
   history?: VerdictChange[]
   /** 这条发现那条行内评论的编号。 */
   commentId?: string
+  /** 第三阶段预留：这条发现所在的代码位置后来是否被提交改动。 */
+  fix?: { commit?: string; at?: string; state?: 'changed' | 'unchanged' | 'unknown' }
   /** 这条发现自己那条行内评论上的表态（第三个时段起有值）。 */
   reaction?: ReactionSummary
 }
@@ -115,6 +117,10 @@ export interface ReviewFindingRecord {
   mergedAt?: string
   /** 合并那一刻的三态快照，之后的新表态不再改动它。 */
   stateAtMerge?: import('./reactions.ts').ReactionState
+  /** 第二阶段预留：风险分档与质量闸结果。当前不写入，只留形状。 */
+  quality?: { level?: 'low' | 'medium' | 'high'; passed?: boolean; reasons?: string[] }
+  /** 第三阶段预留：这次评审关联到的修复提交。当前不写入。 */
+  fix?: { commit?: string; at?: string; state?: 'changed' | 'unchanged' | 'unknown' }
   /** 合并之后的人工回看记录：四项结果各自是否在窗口内发生。 */
   outcomes?: import('./outcomes.ts').OutcomeObservation[]
   /** 合并请求的网页地址，面板用它做跳转；来源没有给出时可缺省。 */

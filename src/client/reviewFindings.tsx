@@ -127,7 +127,9 @@ function FindingCard({ finding, busy, judge }: {
           {finding.reaction
             ? t('reviewFindings.stateHint.by', {
               by: finding.reaction.by ?? '?',
-              at: finding.reaction.at ? `${finding.reaction.at.slice(5, 10)} ${finding.reaction.at.slice(11, 16)}` : '?',
+              at: finding.reaction.at
+                ? new Date(finding.reaction.at).toLocaleString(undefined, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+                : '?',
             })
             : t('reviewFindings.stateHint.none')}
         </span>

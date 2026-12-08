@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { Store } from '../src/app/store.ts'
-import { readReviewFindings, saveReviewFindings } from '../src/app/views/review-findings.ts'
+import { readReviewFindings, reviewPendingSummary, saveReviewFindings } from '../src/app/views/review-findings.ts'
 import { saveReviewComment, syncFindingReactions, syncReviewReactions } from '../src/app/views/review-reactions.ts'
 import { reactionTime } from '../src/review/reactions.ts'
 
@@ -88,4 +88,19 @@ it('单条发现上的表态独立记账，不影响整批', () => {
   const [after] = readReviewFindings(store, repo, 57)
   expect(after?.findings[0]?.reaction).toMatchObject({ state: 'rejected', emojiName: 'dislike' })
   expect(after?.review?.state).toBe('pending')
+})
+
+it('有了点赞的发现不再进入待判提醒', () => {
+  // 刚入库时没有任何表态，算一条待处理
+  expect(reviewPendingSummary(store).pending).toBe(1)
+  saveReviewComment(store, { repo, pr: 57, head, commentId: '1' })
+  const [row] = readReviewFindings(store, repo, 57)
+  syncFindingReactions(store, { repo, pr: 57, head, fingerprint: row!.findings[0]!.fingerprint,
+    items: [item('6b166331fd132d559fe962b6')] })
+  // 点过赞之后，提醒不再催这一条
+  expect(reviewPendingSummary(store).pending).toBe(0)
+  // 平票回到待处理时，它又被算进来
+  syncFindingReactions(store, { repo, pr: 57, head, fingerprint: row!.findings[0]!.fingerprint,
+    items: [item('6b166331fd132d559fe962b6'), item('6b166490d3a3762bbd9783fa', 'dislike', 'bob')] })
+  expect(reviewPendingSummary(store).pending).toBe(1)
 })

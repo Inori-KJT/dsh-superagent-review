@@ -9,6 +9,7 @@ import type { ReviewFindingsRow } from '../app/views/review-findings.ts'
 import { REVIEW_WINDOWS, reviewFindingMetrics } from '../review/metrics.ts'
 import type { FindingVerdict, StoredReviewFinding, VerdictChange } from '../review/records.ts'
 import { OUTCOME_METRICS, latestOutcome, type OutcomeMetric } from '../review/outcomes.ts'
+import type { ReactionState } from '../review/reactions.ts'
 import { roundDiffs } from '../review/thread.ts'
 import { usePoll } from './api.ts'
 import { Button, Icon, Pill, SegmentedControl, Tag, type TagTone } from './controls.tsx'
@@ -16,7 +17,7 @@ import { usePanel, usePanelData } from './provider.tsx'
 import { Section } from './widgets.tsx'
 
 const JUDGEABLE: FindingVerdict[] = ['confirmed', 'incorrect', 'intentional', 'preexisting', 'deferred']
-const ALL_VERDICTS: FindingVerdict[] = ['pending', ...JUDGEABLE]
+const ALL_ATTITUDES: ReactionState[] = ['accepted', 'rejected', 'pending']
 const SEVERITIES = ['blocker', 'major', 'minor', 'nit'] as const
 type Severity = typeof SEVERITIES[number]
 type View = 'byPr' | 'byReview'
@@ -39,7 +40,7 @@ export function elidePath(path: string, limit = 52): string {
 
 const severityOf = (finding: StoredReviewFinding): Severity =>
   (SEVERITIES as readonly string[]).includes(finding.severity) ? finding.severity as Severity : 'nit'
-const verdictOf = (finding: StoredReviewFinding): FindingVerdict => finding.verdict ?? PENDING
+const attitudeOf = (finding: StoredReviewFinding): ReactionState => finding.reaction?.state ?? 'pending'
 const timeOf = (iso?: string) => (iso ?? '').slice(11, 16)
 
 /** 从提交时刻起持续走动的已过时长，形如 00:03:12。 */
@@ -98,7 +99,8 @@ function FindingCard({ finding, busy, judge, url }: {
   const [draft, setDraft] = useState<{ verdict: FindingVerdict; note: string }>()
   const [showHistory, setShowHistory] = useState(false)
   const severity = severityOf(finding)
-  const verdict = verdictOf(finding)
+  // 旧判定只用于历史区配色；对外状态看 attitude（评论区赞踩的多数决）。
+  const verdict: FindingVerdict = finding.verdict ?? PENDING
   const location = `${finding.file}:${finding.line}`
   const elapsed = useElapsed(finding.verdictAt)
   const history = finding.history ?? []
@@ -415,7 +417,7 @@ export function ReviewFindings({ focus }: { focus?: 'overdue' } = {}) {
   const [view, setView] = useState<View>('byPr')
   const [outcome, setOutcome] = useState<'all' | ReviewFindingsRow['verdict']>('all')
   const [severities, setSeverities] = useState<Severity[]>([])
-  const [verdicts, setVerdicts] = useState<FindingVerdict[]>([])
+  const [attitudes, setAttitudes] = useState<ReactionState[]>([])
   const [onlyPending, setOnlyPending] = useState(focus === 'overdue')
 
   const judge = useCallback(async (row: ReviewFindingsRow, finding: StoredReviewFinding, verdict: FindingVerdict, note?: string) => {
@@ -438,13 +440,13 @@ export function ReviewFindings({ focus }: { focus?: 'overdue' } = {}) {
   const allFindings = rows.flatMap(row => row.findings)
   const filtered = useCallback((finding: StoredReviewFinding) => {
     if (severities.length && !severities.includes(severityOf(finding))) return false
-    if (onlyPending && verdictOf(finding) !== PENDING) return false
-    if (verdicts.length && !verdicts.includes(verdictOf(finding))) return false
+    if (onlyPending && attitudeOf(finding) !== 'pending') return false
+    if (attitudes.length && !attitudes.includes(attitudeOf(finding))) return false
     return true
-  }, [severities, verdicts, onlyPending])
+  }, [severities, attitudes, onlyPending])
   const shown = rows.filter(row => (outcome === 'all' || row.verdict === outcome) && row.findings.some(filtered))
   const countSeverity = (severity: Severity) => allFindings.filter(finding => severityOf(finding) === severity).length
-  const countVerdict = (verdict: FindingVerdict) => allFindings.filter(finding => verdictOf(finding) === verdict).length
+  const countAttitude = (state: ReactionState) => allFindings.filter(finding => attitudeOf(finding) === state).length
   const toggle = <T,>(list: T[], value: T): T[] => list.includes(value) ? list.filter(item => item !== value) : [...list, value]
   const groups = useMemo(() => {
     const map = new Map<string, ReviewFindingsRow[]>()
@@ -455,7 +457,7 @@ export function ReviewFindings({ focus }: { focus?: 'overdue' } = {}) {
     // 串线视图按时间正序，最早在上、最新在下，和对话一样从上往下读。
     return [...map.entries()].map(([key, list]) => [key, [...list].sort((a, b) => a.storedAt.localeCompare(b.storedAt))] as const)
   }, [shown])
-  const judged = allFindings.filter(finding => verdictOf(finding) !== PENDING).length
+  const judged = allFindings.filter(finding => attitudeOf(finding) !== 'pending').length
   const copyAll = async () => {
     const lines = allFindings.filter(filtered).map(finding => `- ${finding.severity} \`${finding.file}:${finding.line}\` ${finding.title}`)
     try {
@@ -478,7 +480,7 @@ export function ReviewFindings({ focus }: { focus?: 'overdue' } = {}) {
       ) : null}
       <div className="dt-rf-toolbar">
         <span className="dt-hint">{t('reviewFindings.summary', {
-          reviews: String(rows.length), findings: String(allFindings.length), pending: String(countVerdict(PENDING)),
+          reviews: String(rows.length), findings: String(allFindings.length), pending: String(countAttitude('pending')),
         })}</span>
         <span className="dt-rf-progress">
           <span>{t('reviewFindings.judged', { judged: String(judged), total: String(allFindings.length) })}</span>
@@ -501,10 +503,10 @@ export function ReviewFindings({ focus }: { focus?: 'overdue' } = {}) {
         ))}
       </div>
       <div className="dt-rf-filter-row">
-        <span className="dt-rf-filter-label">{t('reviewFindings.filterVerdict')}</span>
-        {ALL_VERDICTS.map(status => (
-          <Pill key={status} active={verdicts.includes(status)} onClick={() => setVerdicts(toggle(verdicts, status))}>
-            {t(`reviewFindings.${status}` as 'reviewFindings.pending')} {countVerdict(status)}
+        <span className="dt-rf-filter-label">{t('reviewFindings.attitudeLabel')}</span>
+        {ALL_ATTITUDES.map(status => (
+          <Pill key={status} active={attitudes.includes(status)} onClick={() => setAttitudes(toggle(attitudes, status))}>
+            {t(`reviewFindings.state.${status}` as 'reviewFindings.state.pending')} {countAttitude(status)}
           </Pill>
         ))}
         <Pill active={onlyPending} onClick={() => setOnlyPending(!onlyPending)}>{t('reviewFindings.onlyPending')}</Pill>

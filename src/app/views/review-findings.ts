@@ -187,8 +187,6 @@ export function saveReviewComments(store: Store, input: {
     return { revision: next.revision }
   })
 }
-/**
- * 记下这一次评审发布出去的评论编号：锚点一条，每条发现一条。
 /** 找这个合并请求在观察记录里的合并或关闭时间；没有就返回 undefined。 */
 export function closedAtOf(store: Store, repo: string, pr: number): string | undefined {
   const name = repo.trim().toLowerCase()
@@ -297,7 +295,10 @@ export function reviewPendingSummary(store: Store, now = Date.now()): ReviewPend
     const at = Date.parse(row.storedAt)
     for (const finding of row.findings) {
       if (finding.verdict === 'deferred') { deferred += 1; continue }
-      if (finding.verdict !== undefined && finding.verdict !== 'pending') continue
+      // 已处理 = 有旧判定，或评论区赞踩已经给出明确态度（认同或不认同）。
+      const judged = finding.verdict !== undefined && finding.verdict !== 'pending'
+      const reacted = finding.reaction !== undefined && finding.reaction.state !== 'pending'
+      if (judged || reacted) continue
       pending += 1
       if (!Number.isFinite(at)) continue
       oldest = oldest === undefined ? at : Math.min(oldest, at)

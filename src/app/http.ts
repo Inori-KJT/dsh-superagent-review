@@ -68,14 +68,14 @@ export interface HttpHost {
   readonly context?: (kind: { kind: string; health: readonly string[] }) => import('../sources/host.ts').SourceContext
 }
 /**
- * Represents a client-facing 400 or 404 error raised during management route parsing or lookup.
- * Route handlers throw it when request bodies are malformed or target records are missing, and registerHttp serializes its status and message in the HTTP response.
+ * Represents a client-facing 400, 404 or 409 error raised during management route parsing or lookup.
+ * Route handlers throw it when request bodies are malformed, target records are missing, or a surface is locked, and registerHttp serializes its status and message in the HTTP response.
  */
+class RouteError extends Error { constructor(readonly status: 400 | 404 | 409, message: string) { super(message) } }
 /** 面板写入口已关闭时的统一答复：说清在哪做、为什么。 */
 function lockedError(): RouteError {
   return new RouteError(409, '面板只展示证据，不再接受批复。请在合并请求的评论上点赞表示认同、点踩表示不认同，系统会同步到这里。')
 }
-class RouteError extends Error { constructor(readonly status: 400 | 404 | 409, message: string) { super(message) } }
 async function readBody(req: IncomingMessage, maxBytes = 128 * 1024): Promise<unknown> {
   let size = 0; const chunks: Buffer[] = []
   for await (const chunk of req) {

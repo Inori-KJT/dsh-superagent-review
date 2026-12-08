@@ -126,3 +126,21 @@ export function ciTrigger(pr: { number: number; html_url: string; user: { login:
     text: summary, channel: githubChannel(pr.number, pr.html_url), url: pr.html_url,
     meta: { number: pr.number, isPr: true, prAuthor: pr.user.login, ci: true, revision } }
 }
+
+/**
+ * GitCode 把评论的回复嵌在父评论的 `reply` 数组里，不会作为独立条目返回。
+ * 采集前先把它们摊平成普通评论，并继承父评论的文件与行号，否则回复永远不会被读到。
+ * @param comments 平台返回的评论列表
+ */
+export function withReplies<T extends { id: number; path?: string | null; line?: number | null; reply?: unknown }>(comments: readonly T[]): T[] {
+  return comments.flatMap(comment => {
+    const replies = Array.isArray(comment.reply) ? comment.reply as Array<Record<string, unknown>> : []
+    const flattened = replies.map(reply => ({
+      ...reply,
+      in_reply_to_id: typeof reply.in_reply_to_id === 'number' ? reply.in_reply_to_id : comment.id,
+      path: reply.path ?? comment.path ?? null,
+      line: reply.line ?? comment.line ?? null,
+    })) as unknown as T[]
+    return [comment, ...flattened]
+  })
+}

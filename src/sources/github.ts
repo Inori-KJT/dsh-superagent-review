@@ -5,7 +5,7 @@ import { sameName } from '../infra/text.ts'
 import { GithubAccountsSchema } from '../deployment.ts'
 import { CliError, validItems, type Tally } from '../infra/commands.ts'
 import { ciCounts, ciFact, ciFailures, ciSummary, githubThreadContext, pullChecks } from './github-read.ts'
-import { branchCiTrigger, ciTrigger, commentTrigger, CommentSchema, githubAddress, githubReplyUrl, issueTrigger, IssueSchema, pullTrigger, SOURCE }
+import { branchCiTrigger, ciTrigger, commentTrigger, CommentSchema, githubAddress, githubReplyUrl, issueTrigger, IssueSchema, pullTrigger, SOURCE, withReplies }
   from './github-trigger.ts'
 import { githubLink, sendGithub } from './github-channel.ts'
 import type { GithubComment, PullRef } from './github-trigger.ts'
@@ -433,7 +433,7 @@ async function intakeComments(ctx: SourceContext, ref: PullRef, since: string, r
     const suffix = `&since=${encodeURIComponent(since)}`
     const conversation = platform === 'gitcode' && ref.isPr ? `pulls/${ref.number}/comments` : `issues/${ref.number}/comments`
     const path = kind === 'conversation' ? `${conversation}?per_page=100${suffix}` : kind === 'inline' ? `pulls/${ref.number}/comments?per_page=100${suffix}` : `pulls/${ref.number}/reviews?per_page=100`
-    const comments = await commands.pages(CommentSchema, path, round.tally)
+    const comments = withReplies(await commands.pages(CommentSchema, path, round.tally))
     for (const comment of comments) {
       // Stopping mid-read throws so the thread's cursor stays where it was.
       if (stopped(ctx, round)) throw new Error('The GitHub Source stopped during the poll')

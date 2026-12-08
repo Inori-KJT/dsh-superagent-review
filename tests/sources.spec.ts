@@ -5,7 +5,7 @@ import { backfillChat, consumerRetry, feishuKind, feishuTriggerId, feishuRef, fe
 import { KV } from '../src/kv.ts'
 import { apply as applyFeishu, pollThreads as pollFeishuThreads } from '../src/sources/feishu.ts'
 import { runFeishu } from '../src/sources/feishu-loops.ts'
-import { commentTrigger, githubAddress, githubChannel, issueTrigger, type GithubComment, type GithubIssue } from '../src/sources/github-trigger.ts'
+import { commentTrigger, githubAddress, githubChannel, issueTrigger, withReplies, type GithubComment, type GithubIssue } from '../src/sources/github-trigger.ts'
 import { claimPull, observePull, pullEndNotices, pullOf, ticketBranch, type Pull } from '../src/sources/github-pull.ts'
 import { ciCounts, ciFact, ciSummary } from '../src/sources/github-read.ts'
 import { apply as applyGithub, githubKind, pollFailure, pollRound } from '../src/sources/github.ts'
@@ -1548,4 +1548,24 @@ describe('observing the GitHub repository', () => {
     expect(h.receive.mock.calls[0]![0].text).toContain('Read github/commits/bbb2222/checks for every check.')
     h.store.close()
   })
+})
+
+it('flattens GitCode nested replies so a mention inside a reply still becomes a trigger', () => {
+  const comments = [
+    { id: 205724942, body: '父评论', path: 'eligibility.mjs', line: 2,
+      reply: [{ id: 205725116, body: 'changed this line', user: { login: 'tokenstest-bot' }, created_at: '2026-12-01T15:02:20+08:00' },
+        { id: 300000001, body: '@tokenstest-bot 审核自己的代码', user: { login: 'Inori-KJT' }, created_at: '2026-12-08T16:37:56+08:00' }] },
+    { id: 205724962, body: '另一条顶层评论' },
+  ]
+  const flattened = withReplies(comments)
+  expect(flattened).toHaveLength(4)
+  const reply = flattened.find(item => item.id === 300000001)!
+  expect(reply).toMatchObject({ body: '@tokenstest-bot 审核自己的代码', in_reply_to_id: 205724942, path: 'eligibility.mjs', line: 2 })
+  // 顶层评论保持不变
+  expect(flattened.find(item => item.id === 205724942)?.body).toBe('父评论')
+})
+
+it('leaves comments without replies untouched', () => {
+  const comments = [{ id: 1, body: 'a' }, { id: 2, body: 'b' }]
+  expect(withReplies(comments).map(item => item.id)).toEqual([1, 2])
 })

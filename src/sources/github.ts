@@ -213,6 +213,11 @@ async function pollRepositoryOne(ctx: SourceContext, round: Round, config: Githu
     try { await readStream(ctx, round, stream.id, stream.path, config) }
     catch (error) { if (!stopped(ctx, round)) round.failures.push(`${stream.id}: ${String(error)}`) }
   }
+  // GitCode 的回复嵌在父评论里，不在仓库级会话流里；所以对每个开放请求读一遍评论，把 @ 与回复都收进来。
+  if (platform === 'gitcode' && config.observeComments) {
+    try { await sweepPullComments(ctx, round) }
+    catch (error) { if (!stopped(ctx, round)) round.failures.push(`pull comments: ${String(error)}`) }
+  }
   // GitCode has no GitHub-compatible check-run or commit-status API.
   if (platform === 'gitcode' || !config.observeCi) {
     const seen = ctx.state.get(KV.github.branchCi)
@@ -424,6 +429,28 @@ function pull(ctx: SourceContext, round: Round, number: number): Promise<Pull> {
     round.pulls.set(number, read)
   }
   return read
+}
+/** 进程内记录哪些仓库已经做过首次全窗口扫描，避免每次重启都重复拉一天的历史。 */
+const sweptRepositories = new Set<string>()
+/**
+ * 扫描一个仓库里所有开放请求的评论，把 @ 与嵌套回复都变成触发器。
+ *
+ * GitCode 只把顶层评论放进仓库级会话流，回复藏在父评论里，所以必须按请求逐个读。
+ * 首次扫描覆盖二十四小时，之后每次只扫最近十分钟，重叠部分靠触发器编号去重。
+ */
+async function sweepPullComments(ctx: SourceContext, round: Round): Promise<void> {
+  const repository = ctx.commands.repository.toLowerCase()
+  const first = !sweptRepositories.has(repository)
+  const windowMs = first ? 24 * 3600_000 : 10 * 60_000
+  const since = new Date(Date.now() - windowMs).toISOString()
+  const numbers = await ctx.commands.withSignal(round.signal).api(
+    z.array(z.looseObject({ number: z.number().int().positive() })), 'pulls?state=open&per_page=100')
+  for (const pull of numbers) {
+    if (stopped(ctx, round)) return
+    try { await intakeComments(ctx, { number: pull.number, isPr: true }, since, round) }
+    catch (error) { if (!stopped(ctx, round)) round.failures.push(`pull ${pull.number} comments: ${String(error)}`) }
+  }
+  sweptRepositories.add(repository)
 }
 async function intakeComments(ctx: SourceContext, ref: PullRef, since: string, round: Round): Promise<void> {
   const commands = ctx.commands.withSignal(round.signal)

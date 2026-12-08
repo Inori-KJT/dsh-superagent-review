@@ -98,6 +98,7 @@ export function syncReviewReactions(store: Store, input: SyncReactionsInput): Sy
     const unchanged = diff.added.length === 0 && diff.removed.length === 0 && !freezing
       && review.state === current.state && review.by === current.by
       && review.at === current.at && review.emojiName === current.emojiName
+      && (review.like ?? 0) === current.like && (review.dislike ?? 0) === current.dislike
       && (input.closedAt === undefined || record.mergedAt !== undefined)
     if (unchanged) {
       return { revision: record.revision, like: current.like, dislike: current.dislike, state: review.state, ...(review.by ? { by: review.by } : {}),

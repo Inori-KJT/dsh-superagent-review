@@ -118,6 +118,20 @@ function FindingCard({ finding, busy, judge }: {
         {verdict !== PENDING ? <Tag tone={VERDICT_TONE[verdict]}>{t(`reviewFindings.${verdict}` as 'reviewFindings.confirmed')}</Tag> : null}
         <h4 className="dt-rf-title">{finding.title}</h4>
       </header>
+      <p className="dt-rf-state">
+        <span className="dt-rf-state-label">{t('reviewFindings.findingLabel')}</span>
+        <Tag tone={STATE_TONE[finding.reaction?.state ?? 'pending']}>
+          {t(`reviewFindings.state.${finding.reaction?.state ?? 'pending'}` as 'reviewFindings.state.pending')}
+        </Tag>
+        <span className="dt-hint">
+          {finding.reaction
+            ? t('reviewFindings.stateHint.by', {
+              by: finding.reaction.by ?? '?',
+              at: finding.reaction.at ? `${finding.reaction.at.slice(5, 10)} ${finding.reaction.at.slice(11, 16)}` : '?',
+            })
+            : t('reviewFindings.stateHint.none')}
+        </span>
+      </p>
       <p className="dt-rf-location">
         <code title={location}>{elidePath(location)}</code>
         <button type="button" className="dt-rf-link" onClick={() => { void copy(location, t('reviewFindings.location')) }}>
@@ -261,6 +275,7 @@ function ReviewHead({ row, onCollected }: { row: ReviewFindingsRow; onCollected:
             {t('reviewFindings.followupSummary', { total: String(row.followups.total), challenge: String(row.followups.challenge) })}
           </Tag>
         ) : <Tag tone="quiet">{t('reviewFindings.followupNone')}</Tag>}
+        <span className="dt-rf-state-label">{t('reviewFindings.batchLabel')}</span>
         <Tag tone={STATE_TONE[row.review?.state ?? 'pending']}
           title={row.stateAtMerge ? t('reviewFindings.stateAtMerge', { state: t(`reviewFindings.state.${row.stateAtMerge}` as 'reviewFindings.state.pending') }) : undefined}>
           {t(`reviewFindings.state.${row.review?.state ?? 'pending'}` as 'reviewFindings.state.pending')}

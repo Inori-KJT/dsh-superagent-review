@@ -587,3 +587,5 @@ a.dt-btn, a.dt-btn:hover { text-decoration: none; }
 
 /* Round-to-round difference tags in the thread view. */
 .dt-rf-diff { display: flex; gap: 6px; margin: 0 0 6px; padding-left: 2px; }
+.dt-rf-state { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 12px; }
+.dt-rf-state-label { color: var(--dsw-alias-label-tertiary); font-size: 12px; }

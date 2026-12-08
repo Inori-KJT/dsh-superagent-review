@@ -89,6 +89,16 @@ export function syncReviewReactions(store: Store, input: SyncReactionsInput): Sy
     const events = appendEvents(review.events, diff, observedAt)
     const current = stateOf(input.items)
     const freezing = input.closedAt !== undefined && record.stateAtMerge === undefined
+    // 没有新增、没有撤销、状态与合并快照都没变时直接返回，不写库也不抬修订号。
+    const unchanged = diff.added.length === 0 && diff.removed.length === 0 && !freezing
+      && review.state === current.state && review.by === current.by
+      && review.at === current.at && review.emojiName === current.emojiName
+      && (input.closedAt === undefined || record.mergedAt !== undefined)
+    if (unchanged) {
+      return { revision: record.revision, state: review.state, ...(review.by ? { by: review.by } : {}),
+        ...(review.at ? { at: review.at } : {}), ...(review.emojiName ? { emojiName: review.emojiName } : {}),
+        added: 0, removed: 0, ...(record.mergedAt ? { mergedAt: record.mergedAt } : {}) }
+    }
     const next: ReviewFindingRecord = {
       ...record,
       review: {
@@ -141,6 +151,12 @@ export function syncFindingReactions(store: Store, input: SyncFindingInput): { r
     const diff = diffReactions(finding.reaction?.items ?? [], input.items)
     const events = appendEvents(finding.reaction?.events ?? [], diff, observedAt)
     const current = stateOf(input.items)
+    const previous = finding.reaction
+    // 与上次完全相同时不写库，避免每次轮询都把修订号顶上去。
+    if (diff.added.length === 0 && diff.removed.length === 0
+      && previous?.state === current.state && previous?.by === current.by && previous?.at === current.at) {
+      return { revision: record.revision, ...(previous as ReactionSummary) }
+    }
     const summary: ReactionSummary = {
       state: current.state,
       ...(current.by ? { by: current.by } : {}),

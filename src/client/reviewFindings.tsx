@@ -149,13 +149,34 @@ function FindingCard({ finding, busy, judge, url }: {
         {finding.introducedByChange ? (<><dt>{t('reviewFindings.introduced')}</dt><dd>{finding.introducedByChange}</dd></>) : null}
         {finding.warnings.length ? (<><dt>{t('reviewFindings.warnings')}</dt><dd className="dt-rf-warn">{finding.warnings.join('；')}</dd></>) : null}
       </dl>
+      {finding.verdict ? (
+        <details className="dt-rf-legacy">
+          <summary>{t('reviewFindings.legacyVerdict')}</summary>
+          <p>
+            <Tag tone={VERDICT_TONE[finding.verdict]}>{t(`reviewFindings.${finding.verdict}` as 'reviewFindings.confirmed')}</Tag>
+            {finding.verdictBy ? (
+              <span className="dt-rf-followup-meta">
+                {t('reviewFindings.legacyBy', {
+                  by: finding.verdictBy,
+                  at: finding.verdictAt
+                    ? new Date(finding.verdictAt).toLocaleString(undefined, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+                    : '?',
+                })}
+              </span>
+            ) : null}
+          </p>
+          {finding.verdictReason ? <p>{finding.verdictReason}</p> : null}
+        </details>
+      ) : null}
       <footer className="dt-rf-actions">
-        <span className="dt-rf-counts">
-          {t('reviewFindings.votes', {
-            like: String(finding.reaction?.like ?? 0),
-            dislike: String(finding.reaction?.dislike ?? 0),
-          })}
-        </span>
+        {finding.commentId ? (
+          <span className="dt-rf-counts">
+            {t('reviewFindings.votes', {
+              like: String(finding.reaction?.like ?? 0),
+              dislike: String(finding.reaction?.dislike ?? 0),
+            })}
+          </span>
+        ) : <span className="dt-hint">{t('reviewFindings.noComment')}</span>}
         {finding.commentId ? (
           <a className="dt-rf-link" href={`${url ?? ''}#note_${finding.commentId}`} target="_blank" rel="noreferrer">
             {t('reviewFindings.commentLink', { id: finding.commentId })}
@@ -230,7 +251,10 @@ function ReviewHead({ row, onCollected }: { row: ReviewFindingsRow; onCollected:
         <strong className="dt-rf-repo">{row.repo}</strong>
         <span className="dt-rf-number">#{row.pr}</span>
         {row.url ? <a className="dt-rf-link" href={row.url} target="_blank" rel="noreferrer">{t('reviewFindings.openPr')}</a> : null}
-        <Tag tone={row.verdict === 'approve' ? 'success' : row.verdict === 'needs_fix' ? 'danger' : 'warning'}>{row.verdict}</Tag>
+        <span className="dt-rf-state-label">{t('reviewFindings.modelVerdictLabel')}</span>
+        <Tag tone={row.verdict === 'approve' ? 'success' : row.verdict === 'needs_fix' ? 'danger' : 'warning'}>
+          {t(`reviewFindings.reviewVerdict.${row.verdict}` as 'reviewFindings.reviewVerdict.approve')}
+        </Tag>
         <Tag tone={row.mode === 'incremental' ? 'info' : 'neutral'}>{t(row.mode === 'incremental' ? 'reviewFindings.incremental' : 'reviewFindings.full')}</Tag>
         {row.round === undefined ? null : <Tag tone="outline">{t('reviewFindings.round', { round: String(row.round) })}</Tag>}
         <span className="dt-rf-head-sha" title={row.head}>{t('reviewFindings.head', { sha: row.head.slice(0, 8) })}</span>
@@ -268,7 +292,7 @@ function ReviewHead({ row, onCollected }: { row: ReviewFindingsRow; onCollected:
             </ul>
           </details>
         ) : null}
-        <span className="dt-rf-state-label">{t('reviewFindings.batchLabel')}</span>
+        <span className="dt-rf-state-label">{t('reviewFindings.attitudeLabel')}</span>
         <Tag tone={STATE_TONE[row.review?.state ?? 'pending']}
           title={row.stateAtMerge ? t('reviewFindings.stateAtMerge', { state: t(`reviewFindings.state.${row.stateAtMerge}` as 'reviewFindings.state.pending') }) : undefined}>
           {t(`reviewFindings.state.${row.review?.state ?? 'pending'}` as 'reviewFindings.state.pending')}

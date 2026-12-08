@@ -589,3 +589,6 @@ a.dt-btn, a.dt-btn:hover { text-decoration: none; }
 .dt-rf-followups li { display: flex; flex-direction: column; gap: 2px; }
 .dt-rf-followups p { margin: 0; color: var(--dsw-alias-label-secondary); line-height: 1.6; }
 .dt-rf-followup-meta { color: var(--dsw-alias-label-tertiary); }
+.dt-rf-legacy { margin: 4px 0 8px; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.dt-rf-legacy > summary { cursor: pointer; color: var(--dsw-alias-label-tertiary); }
+.dt-rf-legacy p { margin: 6px 0 0; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }

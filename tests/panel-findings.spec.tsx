@@ -48,6 +48,8 @@ it('面板不再提供任何批复控件，只展示票数与评论编号', asyn
   // 显示票数与只读说明
   expect(text()).toContain('赞 0 · 踩 0')
   expect(text()).toContain(zh['reviewFindings.panelReadOnly'])
+  expect(text()).toContain(zh['reviewFindings.attitudeLabel'])
+  expect(text()).toContain(zh['reviewFindings.modelVerdictLabel'])
   // 有评论编号时给出跳转链接
   expect(all('.dt-rf-actions a').some(link => link.textContent?.includes('207650858'))).toBe(true)
 })
@@ -59,6 +61,9 @@ it('已判的卡片仍显示判定历史，但不提供撤销与改判入口', a
   await settle()
   expect(all('.dt-rf-actions .dt-pill')).toHaveLength(0)
   expect(all('.dt-rf-actions button').some(button => button.textContent === zh['reviewFindings.undo'])).toBe(false)
+  // 老判定收进历史区，且没有行内评论时说清无法表态
+  expect(text()).toContain(zh['reviewFindings.legacyVerdict'])
+  expect(text()).toContain(zh['reviewFindings.noComment'])
   await click(all('.dt-rf-history-toggle')[0]!)
   await settle()
   expect(text()).toContain('按上游源码复核成立')

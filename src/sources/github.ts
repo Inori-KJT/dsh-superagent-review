@@ -443,8 +443,10 @@ async function sweepPullComments(ctx: SourceContext, round: Round): Promise<void
   const first = !sweptRepositories.has(repository)
   const windowMs = first ? 24 * 3600_000 : 10 * 60_000
   const since = new Date(Date.now() - windowMs).toISOString()
-  const numbers = z.array(z.looseObject({ number: z.number().int().positive() })).parse(JSON.parse(included(
-    await ctx.commands.withSignal(round.signal).api('pulls?state=open&per_page=100', '--include')).body))
+  // 带响应头读，兼容返回纯 JSON 的实现：有头就剥头，没有就当正文。
+  const rawPulls = await ctx.commands.withSignal(round.signal).api('pulls?state=open&per_page=100', '--include')
+  const pullsBody = /\r?\n\r?\n/.test(rawPulls) ? included(rawPulls).body : rawPulls
+  const numbers = z.array(z.looseObject({ number: z.number().int().positive() })).parse(JSON.parse(pullsBody))
   for (const pull of numbers) {
     if (stopped(ctx, round)) return
     try { await intakeComments(ctx, { number: pull.number, isPr: true }, since, round) }

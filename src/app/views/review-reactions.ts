@@ -36,6 +36,8 @@ export function saveReviewComment(store: Store, input: SaveCommentInput): { revi
       review: {
         commentId: input.commentId,
         ...(input.url ?? previous?.url ? { url: input.url ?? previous!.url! } : {}),
+        like: 0,
+        dislike: 0,
         state: previous?.state ?? 'pending',
         observedAt: previous?.observedAt ?? at,
         events: previous?.events ?? [],
@@ -104,6 +106,8 @@ export function syncReviewReactions(store: Store, input: SyncReactionsInput): Sy
       review: {
         commentId: review.commentId,
         ...(review.url ? { url: review.url } : {}),
+        like: current.like,
+        dislike: current.dislike,
         state: current.state,
         ...(current.by ? { by: current.by } : {}),
         ...(current.at ? { at: current.at } : {}),
@@ -154,10 +158,13 @@ export function syncFindingReactions(store: Store, input: SyncFindingInput): { r
     const previous = finding.reaction
     // 与上次完全相同时不写库，避免每次轮询都把修订号顶上去。
     if (diff.added.length === 0 && diff.removed.length === 0
-      && previous?.state === current.state && previous?.by === current.by && previous?.at === current.at) {
+      && previous?.state === current.state && previous?.by === current.by && previous?.at === current.at
+      && (previous?.like ?? 0) === current.like && (previous?.dislike ?? 0) === current.dislike) {
       return { revision: record.revision, ...(previous as ReactionSummary) }
     }
     const summary: ReactionSummary = {
+      like: current.like,
+      dislike: current.dislike,
       state: current.state,
       ...(current.by ? { by: current.by } : {}),
       ...(current.at ? { at: current.at } : {}),

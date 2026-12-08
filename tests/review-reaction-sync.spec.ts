@@ -54,12 +54,18 @@ it('同一快照再同步一次不产生新历史，只有撤销才会产生', (
   expect(record?.review?.events?.map(event => event.kind)).toEqual(['add', 'remove'])
 })
 
-it('赞与踩并存时取时间更晚的一条', () => {
+it('赞与踩并存时按多数决，平票回到待处理', () => {
   saveReviewComment(store, { repo, pr: 57, head, commentId: '1' })
   syncReviewReactions(store, { repo, pr: 57, head,
     items: [item('6b16633ce57c950ef3a6c097', 'like'), item('6b16648ed9bace0b1f5c2a80', 'dislike')] })
-  const [record] = readReviewFindings(store, repo, 57)
-  expect(record?.review).toMatchObject({ state: 'rejected', emojiName: 'dislike' })
+  let [record] = readReviewFindings(store, repo, 57)
+  expect(record?.review).toMatchObject({ state: 'pending', like: 1, dislike: 1 })
+  // 再来一个踩，踩多则回到不认同
+  syncReviewReactions(store, { repo, pr: 57, head,
+    items: [item('6b16633ce57c950ef3a6c097', 'like'), item('6b16648ed9bace0b1f5c2a80', 'dislike'),
+      item('6b166490d3a3762bbd9783fa', 'dislike', 'bob')] })
+  ;[record] = readReviewFindings(store, repo, 57)
+  expect(record?.review).toMatchObject({ state: 'rejected', like: 1, dislike: 2 })
 })
 
 it('合并之后第一次同步冻结当时的三态，之后的新表态不改它', () => {

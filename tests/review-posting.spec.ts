@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { anchorComment, findingComment, FINDING_MARKER_PREFIX } from '../src/review/posting.ts'
+import { listPosted } from '../src/app/review-posting.ts'
 import type { ParsedFinding, ParsedReview } from '../src/review/findings.ts'
 
 const finding = (over: Partial<ParsedFinding> = {}): ParsedFinding => ({
@@ -53,4 +54,31 @@ it('没有检查与缺口时不写那两个小节', () => {
   const text = anchorComment(review({ checks: [], gaps: [] }), [])
   expect(text).not.toContain('已执行的检查')
   expect(text).not.toContain('未能验证的缺口')
+})
+
+it('发布前按提交号与指纹认领已有评论，避免重复发', async () => {
+  const head = 'aaaabbbbccccdddd'
+  const anchorBody = '<!-- superagent-review:v1 -->\n```json\n' + JSON.stringify({
+    review: { head, base: '1111222233334444', verdict: 'needs_fix', checks: [], gaps: [] }, findings: [] }) + '\n```'
+  const inlineBody = '#1 重要｜金额等于门槛时被拒绝\n<!-- superagent-review-finding:v1 fingerprint=fp1 review=' + head + ' -->'
+  const source = { commands: { pages: async () => [
+    { id: 11, body: anchorBody },
+    { id: 12, body: inlineBody },
+    { id: 13, body: '#1 重要｜同一指纹的另一条\n<!-- superagent-review-finding:v1 fingerprint=fp1 review=' + head + ' -->' },
+    { id: 14, body: '别的请求的评论' },
+  ] } } as unknown as import('../src/sources/host.ts').SourceContext
+  const posted = await listPosted(source, 53, head)
+  expect(posted.anchor).toBe('11')
+  // 同一指纹只认第一条，后来的重复评论不会被认领成新的一条
+  expect(posted.findings.get('fp1')).toBe('12')
+  expect(posted.findings.size).toBe(1)
+})
+
+it('提交号不匹配时不认领，交给发布流程新发', async () => {
+  const source = { commands: { pages: async () => [
+    { id: 21, body: '#1 重要｜x\n<!-- superagent-review-finding:v1 fingerprint=fp1 review=otherhead -->' },
+  ] } } as unknown as import('../src/sources/host.ts').SourceContext
+  const posted = await listPosted(source, 53, 'aaaabbbbccccdddd')
+  expect(posted.anchor).toBeUndefined()
+  expect(posted.findings.size).toBe(0)
 })

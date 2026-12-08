@@ -88,7 +88,8 @@ function History({ changes }: { changes: VerdictChange[] }) {
   )
 }
 
-function FindingCard({ finding, busy, judge }: {
+function FindingCard({ finding, busy, judge, url }: {
+  url?: string
   finding: StoredReviewFinding
   busy: boolean
   judge: (finding: StoredReviewFinding, verdict: FindingVerdict, note?: string) => Promise<void>
@@ -149,44 +150,18 @@ function FindingCard({ finding, busy, judge }: {
         {finding.warnings.length ? (<><dt>{t('reviewFindings.warnings')}</dt><dd className="dt-rf-warn">{finding.warnings.join('；')}</dd></>) : null}
       </dl>
       <footer className="dt-rf-actions">
-        {draft ? (
-          <div className="dt-rf-note">
-            <label>
-              {t('reviewFindings.noteLabel', { verdict: t(`reviewFindings.${draft.verdict}` as 'reviewFindings.confirmed') })}
-              <textarea rows={2} maxLength={1000} value={draft.note} autoFocus
-                placeholder={t('reviewFindings.notePlaceholder')}
-                onChange={event => setDraft({ ...draft, note: event.target.value })} />
-            </label>
-            <div className="dt-rf-note-actions">
-              <Button variant="primary" size="sm" disabled={busy}
-                onClick={() => { void judge(finding, draft.verdict, draft.note.trim() || undefined) }}>
-                {busy ? t('reviewFindings.saving') : t('reviewFindings.submit')}
-              </Button>
-              <Button variant="ghost" size="sm" onClick={() => setDraft(undefined)}>{t('reviewFindings.cancel')}</Button>
-            </div>
-          </div>
-        ) : verdict === PENDING || verdict === 'deferred' ? (
-          <>
-            {JUDGEABLE.map(item => (
-              <Pill key={item} active={verdict === item} onClick={() => setDraft({ verdict: item, note: '' })}>
-                {t(`reviewFindings.${item}` as 'reviewFindings.confirmed')}
-              </Pill>
-            ))}
-            {verdict === 'deferred' ? <span className="dt-rf-judged">{t('reviewFindings.deferredSince', { time: elapsed })}</span> : null}
-          </>
-        ) : (
-          <>
-            <span className="dt-rf-stamp">{t('reviewFindings.submittedAt', { time: elapsed })}</span>
-            <Tag tone={VERDICT_TONE[verdict]}>{t(`reviewFindings.${verdict}` as 'reviewFindings.confirmed')}</Tag>
-            {finding.verdictReason ? <span className="dt-rf-judged">{finding.verdictReason}</span> : null}
-            <Button variant="ghost" size="sm" icon={<Icon name="history" />} onClick={() => setDraft({ verdict, note: finding.verdictReason ?? '' })}>
-              {t('reviewFindings.change')}
-            </Button>
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => { void judge(finding, 'pending', undefined) }}>
-              {t('reviewFindings.undo')}
-            </Button>
-          </>
-        )}
+        <span className="dt-rf-counts">
+          {t('reviewFindings.votes', {
+            like: String(finding.reaction?.like ?? 0),
+            dislike: String(finding.reaction?.dislike ?? 0),
+          })}
+        </span>
+        {finding.commentId ? (
+          <a className="dt-rf-link" href={`${url ?? ''}#note_${finding.commentId}`} target="_blank" rel="noreferrer">
+            {t('reviewFindings.commentLink', { id: finding.commentId })}
+          </a>
+        ) : null}
+        <span className="dt-hint">{t('reviewFindings.panelReadOnly')}</span>
         {history.length > 0 ? (
           <button type="button" className="dt-rf-link dt-rf-history-toggle" onClick={() => setShowHistory(!showHistory)}>
             {t('reviewFindings.history', { count: String(history.length) })}
@@ -211,7 +186,7 @@ function FindingList({ row, busyKey, judge, filtered }: {
   return (
     <>
       {visible.map(finding => (
-        <FindingCard key={finding.fingerprint} finding={finding} busy={busyKey === finding.fingerprint}
+        <FindingCard key={finding.fingerprint} finding={finding} url={row.url} busy={busyKey === finding.fingerprint}
           judge={(item, verdict, note) => judge(row, item, verdict, note)} />
       ))}
     </>
@@ -268,7 +243,7 @@ function ReviewHead({ row, onCollected }: { row: ReviewFindingsRow; onCollected:
             <Button variant="ghost" size="sm" onClick={() => setClosing(false)}>{t('reviewFindings.cancel')}</Button>
           </span>
         ) : <Button variant="ghost" size="sm" onClick={() => setClosing(true)}>{t('reviewFindings.endTicket')}</Button>) : null}
-        <OutcomeEntry row={row} onSaved={onCollected} />
+        {/* 结果补录属于面板写入，第一阶段锁死，留到第二阶段再开。 */}
         <Button variant="ghost" size="sm" onClick={() => setMetaOpen(!metaOpen)}>
           {t('reviewFindings.checks', { count: String(row.checks.length + row.gaps.length) })}
         </Button>
@@ -277,12 +252,29 @@ function ReviewHead({ row, onCollected }: { row: ReviewFindingsRow; onCollected:
             {t('reviewFindings.followupSummary', { total: String(row.followups.total), challenge: String(row.followups.challenge) })}
           </Tag>
         ) : <Tag tone="quiet">{t('reviewFindings.followupNone')}</Tag>}
+        {row.followups?.items?.length ? (
+          <details className="dt-rf-followups">
+            <summary>{t('reviewFindings.followupList', { count: String(row.followups.items.length) })}</summary>
+            <ul>
+              {row.followups.items.map((item, index) => (
+                <li key={`${item.at}-${index}`}>
+                  <Tag tone={item.kind === 'challenge' ? 'warning' : item.kind === 'addition' ? 'info' : 'outline'}>
+                    {t(`reviewFindings.followup.${item.kind}` as 'reviewFindings.followup.challenge')}
+                  </Tag>
+                  <span className="dt-rf-followup-meta">{item.author} · {new Date(item.at).toLocaleString(undefined, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
+                  <p>{item.text}</p>
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
         <span className="dt-rf-state-label">{t('reviewFindings.batchLabel')}</span>
         <Tag tone={STATE_TONE[row.review?.state ?? 'pending']}
           title={row.stateAtMerge ? t('reviewFindings.stateAtMerge', { state: t(`reviewFindings.state.${row.stateAtMerge}` as 'reviewFindings.state.pending') }) : undefined}>
           {t(`reviewFindings.state.${row.review?.state ?? 'pending'}` as 'reviewFindings.state.pending')}
-          {row.review?.by ? ` · ${row.review.by} ${row.review.at ? row.review.at.slice(11, 16) : ''}` : ''}
+          {row.review ? ` · ${row.review.like ?? 0}👍 ${row.review.dislike ?? 0}👎` : ''}
         </Tag>
+        <span className="dt-hint">{t('reviewFindings.panelReadOnly')}</span>
         <Button variant="ghost" size="sm" disabled={collecting} onClick={() => { void collect() }}>
           {collecting ? t('reviewFindings.saving') : t('reviewFindings.followupRefresh')}
         </Button>
@@ -313,17 +305,16 @@ function MetricsBlock({ rows }: { rows: ReviewFindingsRow[] }) {
       <summary>{t('reviewFindings.metrics')}</summary>
       <div className="dt-rf-metric-grid">
         <div>
-          <b>{percent(m.acceptance)}</b>
-          <span>{t('reviewFindings.acceptance')}</span>
-          <small>{t('reviewFindings.acceptanceHint', { confirmed: String(m.confirmed), dispositions: String(dispositions) })}</small>
+          <b>{percent(values.attitude)}</b>
+          <span>{t('reviewFindings.attitude')}</span>
+          <small>{t('reviewFindings.attitudeHint', { accepted: String(values.accepted), rejected: String(values.rejected) })}</small>
         </div>
         <div>
-          <b>{percent(m.coverage)}</b>
-          <span>{t('reviewFindings.coverage')}</span>
-          <small>{t('reviewFindings.coverageHint', { judged: String(m.judged), total: String(m.findings) })}</small>
+          <b>{percent(values.attitudeCoverage)}</b>
+          <span>{t('reviewFindings.attitudeCoverage')}</span>
+          <small>{t('reviewFindings.attitudeCoverageHint', { decided: String(values.accepted + values.rejected), total: String(values.findings) })}</small>
         </div>
-        <div><b>{m.pending}</b><span>{t('reviewFindings.pendingTotal')}</span></div>
-        <div><b>{m.deferred}</b><span>{t('reviewFindings.deferredTotal')}</span></div>
+        <div><b>{values.undecided}</b><span>{t('reviewFindings.pendingTotal')}</span></div>
         <div>
           <b>{m.findingsPerReview === null ? t('reviewFindings.noData') : m.findingsPerReview.toFixed(1)}</b>
           <span>{t('reviewFindings.perReview')}</span>
@@ -394,11 +385,8 @@ export function ReviewFindings({ focus }: { focus?: 'overdue' } = {}) {
   const { call, t, notify } = usePanel()
   const { state } = usePanelData()
   const pending = state?.reviewPending
-  const { data, error, reload } = usePoll(async () => {
-    // 先让服务端去读一次平台表态，再读记录；同步失败只影响状态，不影响列表。
-    try { await call('POST review-findings/reactions', { body: {} }) } catch { /* 忽略：下一次轮询再试 */ }
-    return call('GET review-findings')
-  }, [], 30000)
+  // 表态由服务后台每分钟采集；面板只读，不再承担采集，也不再写入。
+  const { data, error, reload } = usePoll(() => call('GET review-findings'), [], 30000)
   const [saving, setSaving] = useState('')
   const [view, setView] = useState<View>('byPr')
   const [outcome, setOutcome] = useState<'all' | ReviewFindingsRow['verdict']>('all')

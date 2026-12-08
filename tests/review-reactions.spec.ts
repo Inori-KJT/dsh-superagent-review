@@ -23,17 +23,22 @@ it('解析平台返回，缺字段的条目被丢弃而不是猜', () => {
   expect(parseReactionItems({ not: 'array' })).toEqual([])
 })
 
-it('赞与踩同时存在时取时间最晚的一条作为当前态度', () => {
+it('赞与踩同时存在时按多数决，平票回到待处理', () => {
   const like = item('6b16633ce57c950ef3a6c097', 'like')
   const dislike = item('6b16648ed9bace0b1f5c2a80', 'dislike')
-  expect(stateOf([like, dislike])).toMatchObject({ state: 'rejected', emojiName: 'dislike', by: 'Inori-KJT' })
-  // 时间才是判据，数组顺序不影响结果
-  expect(stateOf([dislike, like])).toMatchObject({ state: 'rejected', emojiName: 'dislike' })
+  // 一赞一踩票数相等，按人定的规则回到尚未反馈
+  expect(stateOf([like, dislike])).toMatchObject({ state: 'pending', like: 1, dislike: 1 })
+  // 两赞一踩则赞多
+  const like2 = item('6b166490d3a3762bbd9783fa', 'like', 'someone-else')
+  expect(stateOf([like, dislike, like2])).toMatchObject({ state: 'accepted', like: 2, dislike: 1 })
+  // 两踩一赞则踩多
+  const dislike2 = item('6b16648ed9bace0b1f5c2a80', 'dislike', 'someone-else')
+  expect(stateOf([like, dislike, dislike2])).toMatchObject({ state: 'rejected', like: 1, dislike: 2 })
 })
 
 it('没有表态或只有未知表情时是尚未反馈', () => {
-  expect(stateOf([])).toEqual({ state: 'pending' })
-  expect(stateOf([item('6b166331fd132d559fe962b6', 'smile')])).toEqual({ state: 'pending' })
+  expect(stateOf([])).toMatchObject({ state: 'pending' })
+  expect(stateOf([item('6b166331fd132d559fe962b6', 'smile')])).toMatchObject({ state: 'pending', like: 0, dislike: 0 })
 })
 
 it('快照比对得出新增与撤销，撤销靠前后两次的快照差', () => {

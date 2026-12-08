@@ -76,23 +76,41 @@ export function diffReactions(previous: readonly ReactionItem[], current: readon
   }
 }
 
+/** 一条评论上的计票：赞与踩各几位，以及多数决的结果。 */
+export interface ReactionTally {
+  like: number
+  dislike: number
+  state: ReactionState
+}
+
 /**
- * 由当前表态算出三态。
+ * 按多数决算出三态。
  *
- * 同一条评论上赞与踩可以同时存在，所以取时间最晚的一条作为当前态度；
- * 时间解不出时按列表顺序取最后一条。表情名不在映射表里的表态被忽略。
+ * 规则由人定死：赞多于踩为认同，踩多于赞为不认同，相等（包括都为零）为尚未反馈。
+ * 也就是说，一旦有人点踩追平，这条就回到待处理，直到两边再次不等为止。
+ * 表情名不在映射表里的表态不计票。
  * @param items 当前读到的表态
  */
-export function stateOf(items: readonly ReactionItem[]): { state: ReactionState; by?: string; at?: string; emojiName?: string } {
-  const known = items.filter(item => REACTION_STATES[item.emojiName] !== undefined)
-  if (known.length === 0) return { state: 'pending' }
-  const latest = [...known].sort((left, right) => {
-    if (left.at && right.at) return left.at.localeCompare(right.at)
-    if (left.at) return 1
-    if (right.at) return -1
-    return 0
-  }).at(-1)!
-  return { state: REACTION_STATES[latest.emojiName]!, by: latest.login, at: latest.at, emojiName: latest.emojiName }
+export function tallyOf(items: readonly ReactionItem[]): ReactionTally {
+  const like = items.filter(item => item.emojiName === 'like').length
+  const dislike = items.filter(item => item.emojiName === 'dislike').length
+  const state: ReactionState = like > dislike ? 'accepted' : dislike > like ? 'rejected' : 'pending'
+  return { like, dislike, state }
+}
+
+/**
+ * 由当前表态算出三态，并给出多数决的票数。
+ * @param items 当前读到的表态
+ */
+export function stateOf(items: readonly ReactionItem[]): ReactionTally & { by?: string; at?: string; emojiName?: string } {
+  const tally = tallyOf(items)
+  if (tally.state === 'pending') return tally
+  // 记下最后一个把票数拉开的人与时刻，供面板显示「谁在何时表的态」。
+  const decisive = [...items]
+    .filter(item => REACTION_STATES[item.emojiName] === tally.state)
+    .sort((left, right) => (left.at && right.at ? left.at.localeCompare(right.at) : left.at ? 1 : right.at ? -1 : 0))
+    .at(-1)
+  return { ...tally, ...(decisive ? { by: decisive.login, at: decisive.at, emojiName: decisive.emojiName } : {}) }
 }
 
 /**

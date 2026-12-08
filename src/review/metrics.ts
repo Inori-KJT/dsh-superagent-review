@@ -45,7 +45,16 @@ export interface ReviewFindingMetrics {
   incorrect: number
   intentional: number
   preexisting: number
-  /** 采纳率 = 成立 ÷（成立+误报+有意为之+既有问题）；无样本为 null。 */
+  /** 评论区点赞点踩的多数决结果：认同条数。 */
+  accepted: number
+  /** 评论区多数决为不认同的条数。 */
+  rejected: number
+  /** 既无认同也无多数不认同的条数。 */
+  undecided: number
+  /** 态度采纳率 = 认同 ÷（认同+不认同）；无样本为 null。这一条是第一阶段之后的主口径。 */
+  attitude: number | null
+  /** 态度覆盖率 = （认同+不认同）÷ 全部发现。 */
+  attitudeCoverage: number | null  /** 采纳率 = 成立 ÷（成立+误报+有意为之+既有问题）；无样本为 null。 */
   acceptance: number | null
   /** 覆盖率 = 已判 ÷ 全部发现；无发现为 null。 */
   coverage: number | null
@@ -116,6 +125,13 @@ export function reviewFindingMetrics(rows: ReadonlyArray<{ findings: readonly St
   }
   const judged = count.confirmed + count.incorrect + count.intentional + count.preexisting + count.deferred
   const dispositions = count.confirmed + count.incorrect + count.intentional + count.preexisting
+  const attitude = { accepted: 0, rejected: 0, undecided: 0 }
+  for (const finding of findings) {
+    const state = finding.reaction?.state
+    if (state === 'accepted') attitude.accepted += 1
+    else if (state === 'rejected') attitude.rejected += 1
+    else attitude.undecided += 1
+  }
   const followups = followupMetrics(rows)
   const cost = costMetrics(rows)
   const outcomes = outcomeMetrics(rows)
@@ -139,6 +155,11 @@ export function reviewFindingMetrics(rows: ReadonlyArray<{ findings: readonly St
   return {
     reviews: rows.length,
     findings: findings.length,
+    accepted: attitude.accepted,
+    rejected: attitude.rejected,
+    undecided: attitude.undecided,
+    attitude: attitude.accepted + attitude.rejected > 0 ? attitude.accepted / (attitude.accepted + attitude.rejected) : null,
+    attitudeCoverage: findings.length ? (attitude.accepted + attitude.rejected) / findings.length : null,
     judged,
     dispositions,
     pending: count.pending,

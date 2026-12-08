@@ -32,8 +32,12 @@ export interface StoredReviewFinding extends ParsedFinding {
 
 /** 三态表态的合成结果与观察历史。 */
 export interface ReactionSummary {
-  /** 当前的合成状态。 */
+  /** 当前的合成状态：赞多认同、踩多不认同、相等待处理。 */
   state: import('./reactions.ts').ReactionState
+  /** 赞的票数；早期记录没有这个字段，按 0 处理。 */
+  like?: number
+  /** 踩的票数；早期记录没有这个字段，按 0 处理。 */
+  dislike?: number
   /** 最后一次起作用的表态人。 */
   by?: string
   /** 由表态编号解出的时刻。 */
@@ -79,6 +83,18 @@ export interface ReviewFollowups {
   addition: number
   /** 最近一次追问的时间。 */
   lastAt?: string
+  /** 追问原文，按时间正序，最多二十条，每条截断五百字。 */
+  items?: FollowupItem[]
+}
+
+/** 一条追问的正文与分类。 */
+export interface FollowupItem {
+  author: string
+  at: string
+  /** 分类：澄清、质疑、补充。 */
+  kind: string
+  /** 原文，可能被截断。 */
+  text: string
 }
 
 /** 一次评审在库里的形态：一个仓库加一个请求号加一个提交号对应一条记录。 */

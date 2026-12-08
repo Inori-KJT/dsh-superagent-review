@@ -188,3 +188,16 @@ it('serves current review evidence and rejects stale or cross-origin panel write
     expect((await call('GET','review-operations')).body).toEqual([expect.objectContaining({url,assessment:{head:'c1',revision:1,sample:input.sample}})])
   } finally { store.close(); rmSync(dir,{recursive:true,force:true}) }
 })
+
+it('locks the panel write endpoints: verdict and outcome answer 409 and point at the comment area', async () => {
+  const call = serve({ store: { tickets: { get: () => undefined }, blockRevision: () => 0 },
+    sources: { instances: () => [] } })
+  const verdict = await call('PUT', 'review-findings/verdict', {
+    repo: 'tokensservice/agentic-xds', pr: 53, head: 'ba4ac0adb6', fingerprint: 'd80504cffbe93715', verdict: 'confirmed', revision: 1 })
+  expect(verdict.status).toBe(409)
+  expect(String(verdict.body.error)).toContain('评论上点赞')
+  const outcome = await call('POST', 'review-findings/outcome', {
+    repo: 'tokensservice/agentic-xds', pr: 53, head: 'ba4ac0adb6', metric: 'rollback', happened: false })
+  expect(outcome.status).toBe(409)
+  expect(String(outcome.body.error)).toContain('面板只展示证据')
+})

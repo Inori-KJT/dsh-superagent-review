@@ -4,7 +4,7 @@
  * 只做读取与计数；写库由 `views/review-findings.ts` 负责，于是这条链路可以在没有库的情况下单测。
  */
 import type { ReviewFollowups } from '../review/records.ts'
-import { countFollowups, type FollowupComment } from '../review/followups.ts'
+import { collectFollowups, type FollowupComment } from '../review/followups.ts'
 import { CommentSchema, isHumanLogin } from '../sources/github-trigger.ts'
 import type { SourceContext } from '../sources/host.ts'
 
@@ -25,5 +25,5 @@ export async function readReviewFollowups(source: SourceContext, pr: number, sin
       at: comment.created_at ?? '',
       text: comment.body ?? '',
     }))
-  return countFollowups(followups, { since, agent })
+  return collectFollowups(followups, { since, agent })
 }

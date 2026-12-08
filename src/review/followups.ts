@@ -64,3 +64,27 @@ export function countFollowups(comments: readonly FollowupComment[], options: { 
 
 /** 是否已经有追问采集结果。没有采集时整块缺省，指标里按未采集处理。 */
 export const hasFollowups = (value: ReviewFollowups | undefined): value is ReviewFollowups => value !== undefined
+
+/**
+ * 数出追问，并把这批追问的原文一并带出，供面板显示。
+ *
+ * 计数与分类的规则和 `countFollowups` 完全一致，只是额外保留正文（每条截断五百字、最多二十条）。
+ * @param comments 同一个合并请求的评论
+ * @param options 起始时间与评审账号
+ */
+export function collectFollowups(comments: readonly FollowupComment[], options: { since: string; agent: string }): ReviewFollowups {
+  const counts = countFollowups(comments, options)
+  const since = Date.parse(options.since)
+  const agent = options.agent.toLowerCase()
+  const items = comments
+    .filter(comment => comment.author.toLowerCase() !== agent)
+    .filter(comment => {
+      const at = Date.parse(comment.at)
+      return Number.isFinite(at) && Number.isFinite(since) && at > since
+    })
+    .sort((left, right) => left.at.localeCompare(right.at))
+    .slice(-20)
+    .map(comment => ({ author: comment.author, at: comment.at, kind: classifyFollowup(comment.text),
+      text: comment.text.length > 500 ? `${comment.text.slice(0, 500)}…` : comment.text }))
+  return { ...counts, ...(items.length ? { items } : {}) }
+}

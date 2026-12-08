@@ -36,36 +36,29 @@ const judged = { ...base, revision: 3, counts: { pending: 0, confirmed: 1, incor
     verdictReason: '按上游源码复核成立',
     history: [{ verdict: 'confirmed' as const, by: 'panel', at: '2026-12-03T08:05:00.000Z', note: '按上游源码复核成立' }] }] }
 
-it('先选判决，再填备注，提交时才写库，并给出回执', async () => {
-  server.reviewFindings = [open]
+it('面板不再提供任何批复控件，只展示票数与评论编号', async () => {
+  server.reviewFindings = [{ ...open, findings: [{ ...finding, commentId: '207650858',
+    reaction: { state: 'pending' as const, like: 0, dislike: 0, observedAt: '2026-12-08T02:00:00.000Z', events: [] } }] }]
   await mount()
   await click(tab(zh['tab.review']))
   await settle()
-  expect(text()).toContain('重要')
-  expect(text()).toContain('…/sched/scheduler.py:1729')
-  expect(all('.dt-rf-card')).toHaveLength(1)
-  await click(all('.dt-rf-actions .dt-pill').find(pill => pill.textContent === zh['reviewFindings.confirmed'])!)
-  await settle()
-  const note = document.querySelector<HTMLTextAreaElement>('.dt-rf-note textarea')!
-  expect(note).toBeTruthy()
-  await type(note, '按上游源码复核成立')
-  await click(all('.dt-rf-note-actions button').find(button => button.textContent === zh['reviewFindings.submit'])!)
-  await settle()
-  const put = server.requests.find(request => request.method === 'PUT' && request.path.includes('review-findings/verdict'))
-  expect(put?.body).toMatchObject({ repo: 'tokensservice/agentic-xds', pr: 53, fingerprint: 'd80504cffbe93715',
-    verdict: 'confirmed', note: '按上游源码复核成立', revision: 2 })
-  expect(text()).toContain('已记为成立')
+  // 没有任何判定按钮、备注框或提交按钮
+  expect(all('.dt-rf-actions .dt-pill')).toHaveLength(0)
+  expect(document.querySelector('.dt-rf-note textarea')).toBeNull()
+  // 显示票数与只读说明
+  expect(text()).toContain('赞 0 · 踩 0')
+  expect(text()).toContain(zh['reviewFindings.panelReadOnly'])
+  // 有评论编号时给出跳转链接
+  expect(all('.dt-rf-actions a').some(link => link.textContent?.includes('207650858'))).toBe(true)
 })
 
-it('已判的卡片不再显示选项，改为已提交时长、撤销与改判记录', async () => {
+it('已判的卡片仍显示判定历史，但不提供撤销与改判入口', async () => {
   server.reviewFindings = [judged]
   await mount()
   await click(tab(zh['tab.review']))
   await settle()
   expect(all('.dt-rf-actions .dt-pill')).toHaveLength(0)
-  expect(text()).toContain('已提交')
-  expect(all('.dt-rf-actions button').some(button => button.textContent === zh['reviewFindings.undo'])).toBe(true)
-  expect(all('.dt-rf-actions button').some(button => button.textContent === zh['reviewFindings.change'])).toBe(true)
+  expect(all('.dt-rf-actions button').some(button => button.textContent === zh['reviewFindings.undo'])).toBe(false)
   await click(all('.dt-rf-history-toggle')[0]!)
   await settle()
   expect(text()).toContain('按上游源码复核成立')

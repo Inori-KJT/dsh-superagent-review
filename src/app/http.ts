@@ -71,7 +71,11 @@ export interface HttpHost {
  * Represents a client-facing 400 or 404 error raised during management route parsing or lookup.
  * Route handlers throw it when request bodies are malformed or target records are missing, and registerHttp serializes its status and message in the HTTP response.
  */
-class RouteError extends Error { constructor(readonly status: 400 | 404, message: string) { super(message) } }
+/** 面板写入口已关闭时的统一答复：说清在哪做、为什么。 */
+function lockedError(): RouteError {
+  return new RouteError(409, '面板只展示证据，不再接受批复。请在合并请求的评论上点赞表示认同、点踩表示不认同，系统会同步到这里。')
+}
+class RouteError extends Error { constructor(readonly status: 400 | 404 | 409, message: string) { super(message) } }
 async function readBody(req: IncomingMessage, maxBytes = 128 * 1024): Promise<unknown> {
   let size = 0; const chunks: Buffer[] = []
   for await (const chunk of req) {
@@ -229,12 +233,10 @@ function routes(runtime: HttpHost): Routes {
         return syncOne(store, source, record)
       }
       return { results: await syncAll(store, source) }
-    },    'POST review-findings/outcome': async ({ body }) => {
-      const request = ReviewOutcomeRequest.parse(await body())
-      const closedAt = closedAtOf(store, request.repo, request.pr)
-      if (!closedAt) throw new RouteError(400, '这个请求还没有合并或关闭，结果指标要等合并后回看')
-      return saveReviewOutcome(store, { ...request, closedAt, by: 'panel' })
-    },    'POST review-findings/followups': async ({ body }) => {
+    },
+    // 结果补录同样锁死，等第二阶段再开。
+    'POST review-findings/outcome': () => { throw lockedError() },
+    'POST review-findings/followups': async ({ body }) => {
       const request = ReviewFollowupsRequest.parse(await body())
       const source = runtime.context?.({ kind: 'github', health: ['github'] })
       if (!source) throw new RouteError(400, '追问采集需要已配置的仓库来源')
@@ -245,11 +247,8 @@ function routes(runtime: HttpHost): Routes {
       const followups = await readReviewFollowups(source, request.pr, record.storedAt, agent)
       return saveReviewFollowups(store, { repo: request.repo, pr: request.pr, head: request.head, followups })
     },
-    'PUT review-findings/verdict': async ({ body }) => {
-      const request = ReviewVerdictRequest.parse(await body())
-      // 判定人缺省记为 panel；宿主将来接入登录身份时由面板传入。
-      return saveReviewVerdict(store, { ...request, by: request.by ?? 'panel' })
-    },
+    // 面板不再是批复入口：反馈只能来自注释区的赞与踩。
+    'PUT review-findings/verdict': () => { throw lockedError() },
     'PUT review-operations/replay': async ({ body }) => saveReviewReplay(store, await body()),
     'PUT review-operations/sample': async ({ body }) => saveReviewSample(store, await body()),
     'GET overview': () => overview(views(runtime), runtime.health, policyVersion(store.settings()),

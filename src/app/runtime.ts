@@ -54,7 +54,8 @@ import { pullOf } from '../sources/github-pull.ts'
 import { githubAddress, githubRepository } from '../sources/github-trigger.ts'
 import { canonicalBlock } from '../review/findings.ts'
 import { anchorComment, findingComment } from '../review/posting.ts'
-import { postAnchor, postInline } from './review-posting.ts'
+import { listPosted, postAnchor, postInline } from './review-posting.ts'
+import { syncAll } from './reactions-sync.ts'
 import { parseReviewPayload, readReviewFindings, saveReviewComments, saveReviewFindings } from './views/review-findings.ts'
 import { reviewUsageOf } from './review-usage.ts'
 import { PipelineClient } from './tools/pipeline.ts'
@@ -103,6 +104,8 @@ export class Runtime extends Service implements SourceHost {
   private readonly toolHost: MainToolsHost & ExecutorToolsHost
   /** Non-zero while a main-Session tool is executing an Engine command, suppressing self-triggered domain event notices. */
   private quiet = 0
+  /** 表态同步的定时器：评论区是唯一反馈入口，所以采集不能依赖面板被打开。 */
+  private reactionTimer?: ReturnType<typeof setInterval>
   constructor(ctx: Context, readonly machine: Machine, restart: () => void) {
     super(ctx, 'orchestrator')
     const runtime = this
@@ -219,16 +222,20 @@ export class Runtime extends Service implements SourceHost {
             const [record] = readReviewFindings(store, repository, pr, saved.head)
             const entries = (record?.findings ?? []).map(finding => ({ finding, fingerprint: finding.fingerprint }))
             const summary = (payload as { summary?: string }).summary
-            const anchor = await postAnchor(source, pr, anchorComment(value, entries, {
-              ...(summary ? { summary } : {}), block: canonicalBlock(value) }))
+            // 先认领已经发过的评论，缺哪条才发哪条，避免同一提交重复发评论。
+            const existing = await listPosted(source, pr, saved.head)
+            const anchorId = existing.anchor ?? (await postAnchor(source, pr, anchorComment(value, entries, {
+              ...(summary ? { summary } : {}), block: canonicalBlock(value) }))).commentId
             const posted: Array<{ fingerprint: string; commentId: string }> = []
             for (const [index, entry] of entries.entries()) {
+              const known = existing.findings.get(entry.fingerprint)
+              if (known) { posted.push({ fingerprint: entry.fingerprint, commentId: known }); continue }
               const body = findingComment(entry.finding, index + 1, entry.fingerprint, value.review.head).body
               const inline = await postInline(source, pr, value.review.head, entry.finding.file, entry.finding.line, body)
               posted.push({ fingerprint: entry.fingerprint, commentId: inline.commentId })
             }
-            saveReviewComments(store, { repo: repository, pr, head: saved.head, anchor: anchor.commentId, findings: posted })
-            return { ...saved, posted: { anchor: anchor.commentId, findings: posted.length } }
+            saveReviewComments(store, { repo: repository, pr, head: saved.head, anchor: anchorId, findings: posted })
+            return { ...saved, posted: { anchor: anchorId, findings: posted.length } }
           } catch (failure) {
             // 记录已经入库，发布失败只回报，不让整次评审作废。
             return { ...saved, postError: failure instanceof Error ? failure.message : String(failure) }
@@ -240,6 +247,7 @@ export class Runtime extends Service implements SourceHost {
         requestPass: () => { passes.request() }, sendReplies: () => outbox.sent(),
         quietly: run => { this.quiet++; try { return run() } finally { this.quiet-- } } }
       this.ready = this.initialize()
+      this.startReactionSync()
     } catch (error) {
       // Release the database and state lock if initialization fails so an in-process restart can reacquire them.
       try { opened?.close() } finally { release() }
@@ -249,6 +257,19 @@ export class Runtime extends Service implements SourceHost {
   get health(): Readonly<Record<string, Health>> { return this.board.all }
   /** Aborted when dsh-superagent stops or loses its state directory lock, cancelling running reads and subprocesses. */
   get lifetime(): AbortSignal { return this.stopped.signal }
+  /**
+   * 每六十秒读一次平台表态。
+   * 评论区是唯一的反馈入口，所以采集不能依赖是否有人打开面板。
+   */
+  private startReactionSync(): void {
+    this.reactionTimer = setInterval(() => {
+      if (this.closingFlag || !this.configured()) return
+      const source = this.context({ kind: 'github', health: ['github'] })
+      void syncAll(this.store, source, 20).catch(() => { /* 下一分钟再试 */ })
+    }, 60_000)
+    const timer = this.reactionTimer as unknown as { unref?: () => void }
+    timer.unref?.()
+  }
   context(kind: { kind: string; health: readonly string[] }): SourceContext { return sourceContextOf(this.sourceDeps, kind) }
   /** Resolved deployment; throws while waiting for setup (`!configured()`). */
   get deployment(): Deployment { return this.setup.deployment }
@@ -315,6 +336,7 @@ export class Runtime extends Service implements SourceHost {
   stop(): Promise<void> { return this.stopping ??= this.shutdown() }
   private async shutdown(): Promise<void> {
     this.closingFlag = true; const passes = this.passes.stop(); this.stopped.abort()
+    if (this.reactionTimer) { clearInterval(this.reactionTimer); this.reactionTimer = undefined }
     try {
       this.assessor.stop()
       const ids = [this.masterId, ...this.store.tickets.list().filter(ticket => !ticket.execution?.agent || ticket.execution.agent === 'dsh')

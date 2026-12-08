@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { classifyFollowup, countFollowups } from '../src/review/followups.ts'
+import { classifyFollowup, collectFollowups, countFollowups } from '../src/review/followups.ts'
 import { reviewFindingMetrics } from '../src/review/metrics.ts'
 import type { StoredReviewFinding } from '../src/review/records.ts'
 
@@ -47,4 +47,17 @@ it('追问采集过之后就不再算未采集，比例只在采集过的评审�
 it('有成本记账时未采集里不再列成本', () => {
   const m = reviewFindingMetrics([{ findings: [finding()], usage: { sessions: 2, durationMs: 1000 } }])
   expect(m.uncollected.some(item => item.key === 'cost')).toBe(false)
+})
+
+it('采集追问时把原话一并带出，每条截断五百字、最多二十条', () => {
+  const comments = [
+    { author: 'alice', at: '2026-12-03T09:00:00Z', text: '这条不成立吧' },
+    { author: 'bob', at: '2026-12-03T09:10:00Z', text: '另外还想看看'.repeat(120) },
+  ]
+  const collected = collectFollowups(comments, { since: '2026-12-03T08:00:00Z', agent: 'agent-bot' })
+  expect(collected.total).toBe(2)
+  expect(collected.items).toHaveLength(2)
+  expect(collected.items?.[0]).toMatchObject({ author: 'alice', kind: 'challenge' })
+  expect(collected.items?.[1]?.text.length).toBe(501)
+  expect(collected.items?.[1]?.text.endsWith('…')).toBe(true)
 })

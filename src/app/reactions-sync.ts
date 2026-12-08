@@ -16,6 +16,9 @@ export interface SyncOutcome {
   repo: string
   pr: number
   head: string
+  /** 算出的赞与踩票数。 */
+  like: number
+  dislike: number
   state: ReactionState
   added: number
   removed: number
@@ -35,7 +38,7 @@ export async function syncOne(store: Store, source: SourceContext, record: Revie
   let commentId = record.review?.commentId
   if (!commentId) {
     const found = await findReviewComment(source, record.pr, record.head)
-    if (!found) return { ...base, state: 'pending', added: 0, removed: 0, error: '没有找到这次评审的评论' }
+    if (!found) return { ...base, state: 'pending', like: 0, dislike: 0, added: 0, removed: 0, error: '没有找到这次评审的评论' }
     saveReviewComment(store, { ...base, commentId: found.commentId, ...(found.url ? { url: found.url } : {}), now })
     commentId = found.commentId
   }
@@ -49,7 +52,7 @@ export async function syncOne(store: Store, source: SourceContext, record: Revie
         items: await readCommentReactions(source, finding.commentId), now })
     } catch { /* 单条失败只影响这一条 */ }
   }
-  return { ...base, state: result.state, added: result.added, removed: result.removed }
+  return { ...base, state: result.state, like: result.like, dislike: result.dislike, added: result.added, removed: result.removed }
 }
 
 /**
@@ -63,7 +66,7 @@ export async function syncAll(store: Store, source: SourceContext, limit = 20, n
     try {
       results.push(await syncOne(store, source, row, now))
     } catch (failure) {
-      results.push({ repo: row.repo, pr: row.pr, head: row.head, state: 'pending', added: 0, removed: 0,
+      results.push({ repo: row.repo, pr: row.pr, head: row.head, state: 'pending', like: 0, dislike: 0, added: 0, removed: 0,
         error: failure instanceof Error ? failure.message : String(failure) })
     }
   }

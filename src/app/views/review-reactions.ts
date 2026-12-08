@@ -63,6 +63,9 @@ export interface SyncReactionsInput {
 
 export interface SyncResult {
   revision: number
+  /** 这次算出的赞与踩票数。 */
+  like: number
+  dislike: number
   state: ReactionState
   by?: string
   at?: string
@@ -97,7 +100,7 @@ export function syncReviewReactions(store: Store, input: SyncReactionsInput): Sy
       && review.at === current.at && review.emojiName === current.emojiName
       && (input.closedAt === undefined || record.mergedAt !== undefined)
     if (unchanged) {
-      return { revision: record.revision, state: review.state, ...(review.by ? { by: review.by } : {}),
+      return { revision: record.revision, like: current.like, dislike: current.dislike, state: review.state, ...(review.by ? { by: review.by } : {}),
         ...(review.at ? { at: review.at } : {}), ...(review.emojiName ? { emojiName: review.emojiName } : {}),
         added: 0, removed: 0, ...(record.mergedAt ? { mergedAt: record.mergedAt } : {}) }
     }
@@ -122,7 +125,7 @@ export function syncReviewReactions(store: Store, input: SyncReactionsInput): Sy
     }
     store.set(key, next)
     return {
-      revision: next.revision, state: current.state, ...(current.by ? { by: current.by } : {}),
+      revision: next.revision, like: current.like, dislike: current.dislike, state: current.state, ...(current.by ? { by: current.by } : {}),
       ...(current.at ? { at: current.at } : {}), ...(current.emojiName ? { emojiName: current.emojiName } : {}),
       added: diff.added.length, removed: diff.removed.length,
       ...(next.mergedAt ? { mergedAt: next.mergedAt } : {}),

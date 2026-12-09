@@ -8,6 +8,7 @@ import type { ReactionState } from '../review/reactions.ts'
 import type { ReviewFindingRecord } from '../review/records.ts'
 import type { SourceContext } from '../sources/host.ts'
 import { findReviewComment, readCommentReactions } from './review-reactions.ts'
+import { listPosted } from './review-posting.ts'
 import { closedAtOf, listReviewFindings } from './views/review-findings.ts'
 import { saveReviewComment, syncFindingReactions, syncReviewReactions } from './views/review-reactions.ts'
 
@@ -36,6 +37,12 @@ export interface SyncOutcome {
 export async function syncOne(store: Store, source: SourceContext, record: ReviewFindingRecord, now = Date.now()): Promise<SyncOutcome> {
   const base = { repo: record.repo, pr: record.pr, head: record.head }
   let commentId = record.review?.commentId
+  // 已绑的编号可能来自创建接口的返回值，未必是看得见的那条评论；每次同步都按列表重新确认一次。
+  const listed = await listPosted(source, record.pr, record.head)
+  if (listed.anchor && listed.anchor !== commentId) {
+    saveReviewComment(store, { ...base, commentId: listed.anchor, now })
+    commentId = listed.anchor
+  }
   if (!commentId) {
     const found = await findReviewComment(source, record.pr, record.head)
     if (!found) return { ...base, state: 'pending', like: 0, dislike: 0, added: 0, removed: 0, error: '没有找到这次评审的评论' }
@@ -46,10 +53,11 @@ export async function syncOne(store: Store, source: SourceContext, record: Revie
   const result = syncReviewReactions(store, { ...base, items, closedAt: closedAtOf(store, record.repo, record.pr), now })
   // 逐条发现的评论各读一次，让表态落到单条；任一条失败不影响整批。
   for (const finding of record.findings) {
-    if (!finding.commentId) continue
+    const bound = listed.findings.get(finding.fingerprint) ?? finding.commentId
+    if (!bound) continue
     try {
       syncFindingReactions(store, { ...base, fingerprint: finding.fingerprint,
-        items: await readCommentReactions(source, finding.commentId), now })
+        items: await readCommentReactions(source, bound), now })
     } catch { /* 单条失败只影响这一条 */ }
   }
   return { ...base, state: result.state, like: result.like, dislike: result.dislike, added: result.added, removed: result.removed }

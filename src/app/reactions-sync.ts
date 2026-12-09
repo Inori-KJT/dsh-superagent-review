@@ -36,20 +36,22 @@ export interface SyncOutcome {
  */
 export async function syncOne(store: Store, source: SourceContext, record: ReviewFindingRecord, now = Date.now()): Promise<SyncOutcome> {
   const base = { repo: record.repo, pr: record.pr, head: record.head }
+  // 一个来源可以监听多个仓库，命令必须按记录自己的仓库取，否则会读部署配置里那一个仓库的同号请求。
+  const scoped: SourceContext = { ...source, commands: source.commandsFor?.(record.repo) ?? source.commands.forRepository(record.repo) }
   let commentId = record.review?.commentId
   // 已绑的编号可能来自创建接口的返回值，未必是看得见的那条评论；每次同步都按列表重新确认一次。
-  const listed = await listPosted(source, record.pr, record.head)
+  const listed = await listPosted(scoped, record.pr, record.head)
   if (listed.anchor && listed.anchor !== commentId) {
     saveReviewComment(store, { ...base, commentId: listed.anchor, now })
     commentId = listed.anchor
   }
   if (!commentId) {
-    const found = await findReviewComment(source, record.pr, record.head)
+    const found = await findReviewComment(scoped, record.pr, record.head)
     if (!found) return { ...base, state: 'pending', like: 0, dislike: 0, added: 0, removed: 0, error: '没有找到这次评审的评论' }
     saveReviewComment(store, { ...base, commentId: found.commentId, ...(found.url ? { url: found.url } : {}), now })
     commentId = found.commentId
   }
-  const items = await readCommentReactions(source, commentId)
+  const items = await readCommentReactions(scoped, commentId)
   const result = syncReviewReactions(store, { ...base, items, closedAt: closedAtOf(store, record.repo, record.pr), now })
   // 逐条发现的评论各读一次，让表态落到单条；任一条失败不影响整批。
   for (const finding of record.findings) {
@@ -57,7 +59,7 @@ export async function syncOne(store: Store, source: SourceContext, record: Revie
     if (!bound) continue
     try {
       syncFindingReactions(store, { ...base, fingerprint: finding.fingerprint,
-        items: await readCommentReactions(source, bound), now })
+        items: await readCommentReactions(scoped, bound), now })
     } catch { /* 单条失败只影响这一条 */ }
   }
   return { ...base, state: result.state, like: result.like, dislike: result.dislike, added: result.added, removed: result.removed }

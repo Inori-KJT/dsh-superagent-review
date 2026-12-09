@@ -231,8 +231,16 @@ export class Runtime extends Service implements SourceHost {
               const known = existing.findings.get(entry.fingerprint)
               if (known) { posted.push({ fingerprint: entry.fingerprint, commentId: known }); continue }
               const body = findingComment(entry.finding, index + 1, entry.fingerprint, value.review.head).body
-              const inline = await postInline(source, pr, value.review.head, entry.finding.file, entry.finding.line, body)
-              posted.push({ fingerprint: entry.fingerprint, commentId: inline.commentId })
+              // 行内定位可能被平台拒绝（新增文件或行号不在补丁里），退回会话评论，
+              // 保证每条发现都有一个可被点赞点踩的评论，而不是悄悄消失。
+              let commentId: string
+              try {
+                commentId = (await postInline(source, pr, value.review.head, entry.finding.file, entry.finding.line, body)).commentId
+              } catch {
+                commentId = (await postAnchor(source, pr,
+                  `${body}\n<!-- superagent-review-fallback:inline-unavailable -->`)).commentId
+              }
+              posted.push({ fingerprint: entry.fingerprint, commentId })
             }
             saveReviewComments(store, { repo: repository, pr, head: saved.head, anchor: anchorId, findings: posted })
             return { ...saved, posted: { anchor: anchorId, findings: posted.length } }

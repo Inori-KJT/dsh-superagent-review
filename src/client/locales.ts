@@ -303,6 +303,7 @@ const TEXT = {
   'reviewFindings.incremental': ['增量', 'Incremental'],
   'reviewFindings.full': ['全量', 'Full'],
   'reviewFindings.openPr': ['打开合并请求', 'Open pull request'],
+  'reviewFindings.filterRepo': ['仓库', 'Repository'],
   'reviewFindings.filterSeverity': ['严重度', 'Severity'],
   'reviewFindings.filterVerdict': ['判定', 'Verdict'],
   'reviewFindings.onlyPending': ['只看待处理', 'Pending only'],

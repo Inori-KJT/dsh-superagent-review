@@ -112,3 +112,21 @@ it('发现行头显示追问采集结果或未采集状态', async () => {
   expect(text()).toContain('追问 2 · 质疑 1')
   expect(all('.dt-rf-actions').length).toBeGreaterThan(0)
 })
+
+it('按仓库筛选：两个仓库时出现切换按钮，点一个只剩那个仓库的记录', async () => {
+  const other = { ...open, repo: 'inori-kjt/review-test-for-codex-on-ttdev', pr: 18, head: '2150ab880a932e699e784587099585f1a86ebef2' }
+  server.reviewFindings = [open, other]
+  await mount()
+  await click(tab(zh['tab.review']))
+  await settle()
+  const chips = all('.dt-rf-filter-row')[0]!.querySelectorAll<HTMLElement>('.dt-pill')
+  expect([...chips].map(chip => chip.textContent)).toEqual([
+    `${zh['reviewFindings.all']} 2`,
+    'inori-kjt/review-test-for-codex-on-ttdev 1',
+    'tokensservice/agentic-xds 1',
+  ])
+  await click([...chips][1]!)
+  await settle()
+  expect(text()).toContain('inori-kjt/review-test-for-codex-on-ttdev')
+  expect(text()).not.toContain('tokensservice/agentic-xds #53')
+})

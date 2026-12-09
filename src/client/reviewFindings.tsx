@@ -416,6 +416,7 @@ export function ReviewFindings({ focus }: { focus?: 'overdue' } = {}) {
   const [saving, setSaving] = useState('')
   const [view, setView] = useState<View>('byPr')
   const [outcome, setOutcome] = useState<'all' | ReviewFindingsRow['verdict']>('all')
+  const [repoFilter, setRepoFilter] = useState('')
   const [severities, setSeverities] = useState<Severity[]>([])
   const [attitudes, setAttitudes] = useState<ReactionState[]>([])
   const [onlyPending, setOnlyPending] = useState(focus === 'overdue')
@@ -437,6 +438,8 @@ export function ReviewFindings({ focus }: { focus?: 'overdue' } = {}) {
   }, [call, notify, reload, t])
 
   const rows = data ?? []
+  // 监听列表里可能有多个仓库，这里按仓库分组，顶部给一组切换按钮。
+  const repositories = [...new Set(rows.map(row => row.repo))].sort()
   const allFindings = rows.flatMap(row => row.findings)
   const filtered = useCallback((finding: StoredReviewFinding) => {
     if (severities.length && !severities.includes(severityOf(finding))) return false
@@ -444,7 +447,8 @@ export function ReviewFindings({ focus }: { focus?: 'overdue' } = {}) {
     if (attitudes.length && !attitudes.includes(attitudeOf(finding))) return false
     return true
   }, [severities, attitudes, onlyPending])
-  const shown = rows.filter(row => (outcome === 'all' || row.verdict === outcome) && row.findings.some(filtered))
+  const shown = rows.filter(row => (repoFilter === '' || row.repo === repoFilter)
+    && (outcome === 'all' || row.verdict === outcome) && row.findings.some(filtered))
   const countSeverity = (severity: Severity) => allFindings.filter(finding => severityOf(finding) === severity).length
   const countAttitude = (state: ReactionState) => allFindings.filter(finding => attitudeOf(finding) === state).length
   const toggle = <T,>(list: T[], value: T): T[] => list.includes(value) ? list.filter(item => item !== value) : [...list, value]
@@ -494,6 +498,19 @@ export function ReviewFindings({ focus }: { focus?: 'overdue' } = {}) {
         <Button variant="ghost" size="sm" icon={<Icon name="refresh" />} onClick={() => { void reload() }}>{t('reviewFindings.refresh')}</Button>
       </div>
 
+      {repositories.length > 1 ? (
+        <div className="dt-rf-filter-row">
+          <span className="dt-rf-filter-label">{t('reviewFindings.filterRepo')}</span>
+          <Pill active={repoFilter === ''} onClick={() => setRepoFilter('')}>
+            {t('reviewFindings.all')} {rows.length}
+          </Pill>
+          {repositories.map(repo => (
+            <Pill key={repo} active={repoFilter === repo} onClick={() => setRepoFilter(repo)}>
+              {repo} {rows.filter(row => row.repo === repo).length}
+            </Pill>
+          ))}
+        </div>
+      ) : null}
       <div className="dt-rf-filter-row">
         <span className="dt-rf-filter-label">{t('reviewFindings.filterSeverity')}</span>
         {SEVERITIES.map(severity => (

@@ -54,7 +54,7 @@ import { pullOf } from '../sources/github-pull.ts'
 import { githubAddress, githubRepository } from '../sources/github-trigger.ts'
 import { canonicalBlock } from '../review/findings.ts'
 import { anchorComment, findingComment } from '../review/posting.ts'
-import { listPosted, postAnchor, postInline } from './review-posting.ts'
+import { listPosted, postAnchor, postInline, type PostedComments } from './review-posting.ts'
 import { syncAll } from './reactions-sync.ts'
 import { parseReviewPayload, readReviewFindings, saveReviewComments, saveReviewFindings } from './views/review-findings.ts'
 import { reviewUsageOf } from './review-usage.ts'
@@ -74,6 +74,25 @@ const now = (): string => new Date().toISOString()
  * Exposes the `SourceHost` service on the Cordis context for source plugins and coordinates startup, setup checks, HTTP route registration, and graceful shutdown.
  * Locks the state directory before opening SQLite so concurrent processes cannot corrupt or double-migrate state.
  */
+/**
+ * 反复读评论列表，直到锚点与每条发现的标记都出现，或重试用尽。
+ *
+ * 平台创建评论后列表可能短暂不返回它，也可能整条丢弃；只读一次就绑定会绑到看不见的编号。
+ * @param fingerprints 需要确认的发现指纹
+ * @param wantAnchor 是否也要求锚点出现
+ */
+async function confirmPosted(source: SourceContext, pr: number, head: string,
+  fingerprints: readonly string[], wantAnchor: boolean): Promise<PostedComments> {
+  let last = await listPosted(source, pr, head)
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const ready = fingerprints.every(fingerprint => last.findings.has(fingerprint)) && (!wantAnchor || last.anchor !== undefined)
+    if (ready) return last
+    await new Promise(resolve => setTimeout(resolve, 2000))
+    last = await listPosted(source, pr, head)
+  }
+  return last
+}
+
 export class Runtime extends Service implements SourceHost {
   readonly store: Store
   readonly setup: Setup
@@ -242,14 +261,24 @@ export class Runtime extends Service implements SourceHost {
               }
               posted.push({ fingerprint: entry.fingerprint, commentId })
             }
-            // 平台创建评论返回的 note_id 不一定等于列表里的评论编号（会话评论实测不一致），
-            // 所以按“重新读一遍评论列表”的结果绑定，保证点赞点踩打在看得见的那条上。
-            const verified = await listPosted(source, pr, saved.head)
-            const bound = posted.map(entry => ({ fingerprint: entry.fingerprint,
-              commentId: verified.findings.get(entry.fingerprint) ?? entry.commentId }))
+            // 创建接口返回的编号不一定是真实评论编号：行内评论被平台异步丢弃时尤其如此。
+            // 所以反复读列表确认，确认不到就重发一次，绝不绑定看不见的编号。
+            const fingerprints = entries.map(entry => entry.fingerprint)
+            let verified = await confirmPosted(source, pr, saved.head, fingerprints, true)
+            const missing = entries.filter(entry => !verified.findings.has(entry.fingerprint))
+            for (const entry of missing) {
+              const body = findingComment(entry.finding, entries.indexOf(entry) + 1, entry.fingerprint, value.review.head).body
+              try { await postInline(source, pr, value.review.head, entry.finding.file, entry.finding.line, body) }
+              catch { await postAnchor(source, pr, body) }
+            }
+            if (missing.length > 0) verified = await confirmPosted(source, pr, saved.head, fingerprints, true)
+            const bound = entries
+              .map(entry => ({ fingerprint: entry.fingerprint, commentId: verified.findings.get(entry.fingerprint) }))
+              .filter((entry): entry is { fingerprint: string; commentId: string } => entry.commentId !== undefined)
             saveReviewComments(store, { repo: repository, pr, head: saved.head,
               anchor: verified.anchor ?? anchorId, findings: bound })
-            return { ...saved, posted: { anchor: verified.anchor ?? anchorId, findings: bound.length } }
+            return { ...saved, posted: { anchor: verified.anchor ?? anchorId, findings: bound.length,
+              ...(bound.length < entries.length ? { missingComments: entries.length - bound.length } : {}) } }
           } catch (failure) {
             // 记录已经入库，发布失败只回报，不让整次评审作废。
             return { ...saved, postError: failure instanceof Error ? failure.message : String(failure) }

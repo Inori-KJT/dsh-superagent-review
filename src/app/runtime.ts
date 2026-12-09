@@ -70,16 +70,8 @@ declare module '@deepseek-ai/cordis' { interface Context { orchestrator: SourceH
 const now = (): string => new Date().toISOString()
 
 /**
- * Composition root of dsh-superagent that connects `Store`, `Setup`, `Engine`, `SourceRegistry`, `Effects`, `Outbox`, `Passes`, `Sessions`, `Settings`, `Prompts`, `DshExecutor`, and `MasterAssessor`.
- * Exposes the `SourceHost` service on the Cordis context for source plugins and coordinates startup, setup checks, HTTP route registration, and graceful shutdown.
- * Locks the state directory before opening SQLite so concurrent processes cannot corrupt or double-migrate state.
- */
-/**
- * 反复读评论列表，直到锚点与每条发现的标记都出现，或重试用尽。
- *
- * 平台创建评论后列表可能短暂不返回它，也可能整条丢弃；只读一次就绑定会绑到看不见的编号。
- * @param fingerprints 需要确认的发现指纹
- * @param wantAnchor 是否也要求锚点出现
+ * Reads the comment list until the anchor and every finding marker appear, or the retries run out.
+ * The platform may not list a comment it just accepted, and may drop one later, so a single read is not enough.
  */
 async function confirmPosted(source: SourceContext, pr: number, head: string,
   fingerprints: readonly string[], wantAnchor: boolean): Promise<PostedComments> {
@@ -93,6 +85,11 @@ async function confirmPosted(source: SourceContext, pr: number, head: string,
   return last
 }
 
+/**
+ * Composition root of dsh-superagent that connects `Store`, `Setup`, `Engine`, `SourceRegistry`, `Effects`, `Outbox`, `Passes`, `Sessions`, `Settings`, `Prompts`, `DshExecutor`, and `MasterAssessor`.
+ * Exposes the `SourceHost` service on the Cordis context for source plugins and coordinates startup, setup checks, HTTP route registration, and graceful shutdown.
+ * Locks the state directory before opening SQLite so concurrent processes cannot corrupt or double-migrate state.
+ */
 export class Runtime extends Service implements SourceHost {
   readonly store: Store
   readonly setup: Setup

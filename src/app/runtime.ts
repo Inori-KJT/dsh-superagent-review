@@ -242,8 +242,14 @@ export class Runtime extends Service implements SourceHost {
               }
               posted.push({ fingerprint: entry.fingerprint, commentId })
             }
-            saveReviewComments(store, { repo: repository, pr, head: saved.head, anchor: anchorId, findings: posted })
-            return { ...saved, posted: { anchor: anchorId, findings: posted.length } }
+            // 平台创建评论返回的 note_id 不一定等于列表里的评论编号（会话评论实测不一致），
+            // 所以按“重新读一遍评论列表”的结果绑定，保证点赞点踩打在看得见的那条上。
+            const verified = await listPosted(source, pr, saved.head)
+            const bound = posted.map(entry => ({ fingerprint: entry.fingerprint,
+              commentId: verified.findings.get(entry.fingerprint) ?? entry.commentId }))
+            saveReviewComments(store, { repo: repository, pr, head: saved.head,
+              anchor: verified.anchor ?? anchorId, findings: bound })
+            return { ...saved, posted: { anchor: verified.anchor ?? anchorId, findings: bound.length } }
           } catch (failure) {
             // 记录已经入库，发布失败只回报，不让整次评审作废。
             return { ...saved, postError: failure instanceof Error ? failure.message : String(failure) }
